@@ -152,7 +152,7 @@ const ranked=g=>{ const m=new Map(played().map(x=>[x.p.id,x.rk||0])); return g.p
 const rankText=n=>n?`Rank ${n}`:"New";
 function liveStrip(g,k){
   const {st,act,out}=liveTitles(g,k),rk=ranked(g); act.sort((a,b)=>(rk[a]||99)-(rk[b]||99)||a-b);
-  return `<div class="lb" aria-label="Players by rank">${act.map(i=>{const p=g.players[i],t=out[i];return `<div class="lc" style="--c:${COL[p.pl]}"><div class="row"><b class="sm" style="color:var(--c)">${rankText(rk[i])}</b><span class="dim sm">${cl10(g,st,i)?"10 done":`Phase ${t.ph}`}</span></div><b class="cut lnm">${esc(p.name)}</b><div class="row"><b class="lpt">${st.tot[i]}</b><b class="mc" aria-hidden="true">${cl10(g,st,i)?"✓":t.ph}</b></div><b class="sm lt">${esc(t.t)}</b><span class="dim sm lcm">${esc(t.c)}</span></div>`}).join("")}</div>`;
+  const F=facer(g.players); return `<div class="lb" aria-label="Players by rank">${act.map(i=>{const p=g.players[i],t=out[i];return `<div class="lc" style="--c:${COL[p.pl]}"><div class="row"><b class="sm" style="color:var(--c)">${rankText(rk[i])}</b><span class="dim sm">${cl10(g,st,i)?"10 done":`Phase ${t.ph}`}</span></div><div class="who">${F(i,"f26")}<b class="cut lnm">${esc(p.name)}</b></div><div class="row"><b class="lpt">${st.tot[i]}</b><b class="mc" aria-hidden="true">${cl10(g,st,i)?"✓":t.ph}</b></div><b class="sm lt">${esc(t.t)}</b><span class="dim sm lcm">${esc(t.c)}</span></div>`}).join("")}</div>`;
 }
 
 // ───────── Screen state ─────────
@@ -198,6 +198,8 @@ function home(){
 // Home: the all-time top 3 on a gold, silver and bronze podium, with one true line about the fight for first place
 const CROWN='<svg class="crown" viewBox="0 0 24 16" width="34" height="23" aria-hidden="true"><path d="M2 15 1 3l6 5 5-7 5 7 6-5-1 12z" fill="#ffc62e"/></svg>';
 const face=(p,c="")=>p.photo?`<img class="face ${c}" src="${p.photo}" alt="">`:`<span class="face ${c}" aria-hidden="true">${esc([...p.name][0].toUpperCase())}</span>`;
+// Photos beside names in a list. As soon as one player there has a photo, the others get a circle with their first letter, so the names line up. No photos: no circles
+const facer=l=>{ const m=l.map(p=>S.players.find(q=>q.id===p.id)||p),on=m.some(p=>p.photo); return (i,c="")=>on?face(m[i],c):""; };
 function topThree(){
   const all=played(),l=all.filter(x=>x.n).sort((a,b)=>a.rk-b.rk||az(a.p,b.p)),t=l.slice(0,3); if(t.length<2) return "";
   const T=titles(all),slot=(x,i)=>`<div class="pc${i?"":" win"}" style="--c:${["#e0a81c","#b4bccf","#c9824d"][i]};--d:${(2-i)*120}ms">${i?"":CROWN}${face(x.p)}<b class="cut">${esc(x.p.name)}</b><span class="ti">${T.get(x.p.id)[0]}</span><div class="pbk" style="height:${[118,86,66][i]}px"><span>${x.rk}</span><em>${plural(x.w,"win")}</em></div></div>`;
@@ -212,7 +214,7 @@ function reveal(g){ const now=played(g),T=titles(now),old=titles(played(g,true))
 const classMove=v=>v.c>0?`Moved up to ${v.k}`:`Dropped to ${v.k}`;
 function standRows(g,fun,rv){
   const st=replay(g),r=ranks(st);
-  return r.order.map(i=>{const p=g.players[i];return `<div class="st"><span class="r">${r.rank[i]}</span><div class="grow"><div class="row"><b class="grow cut" style="font-size:18px">${esc(p.name)}</b><b>${st.tot[i]}</b></div>${fun?`<b class="sm" style="display:block;margin-top:2px">${fun[i].t}</b><span class="dim sm" style="display:block">${fun[i].c}</span>`:""}${rv&&rv[i]?`<span class="rv sm"><span class="${rv[i].mv>0?"up":rv[i].mv<0?"dn":""}"><b>${rv[i].s}</b>${arrow(rv[i].mv)}</span>${rv[i].c?`<span class="${rv[i].c>0?"up":"dn"}"><b>${classMove(rv[i])}</b></span>`:""}${rv[i].was?`<span class="dim">Old title: ${rv[i].was}</span>`:""}<span>${rv[i].l}: <b class="ti">${rv[i].t}</b></span></span>`:""}<span class="dim sm">${st.ph[i]} of 10 phases${p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""}</span>${steps(st.ph[i],p.pl)}</div></div>`}).join("");
+  const F=facer(g.players); return r.order.map(i=>{const p=g.players[i];return `<div class="st"><span class="r">${r.rank[i]}</span>${F(i)}<div class="grow"><div class="row"><b class="grow cut" style="font-size:18px">${esc(p.name)}</b><b>${st.tot[i]}</b></div>${fun?`<b class="sm" style="display:block;margin-top:2px">${fun[i].t}</b><span class="dim sm" style="display:block">${fun[i].c}</span>`:""}${rv&&rv[i]?`<span class="rv sm"><span class="${rv[i].mv>0?"up":rv[i].mv<0?"dn":""}"><b>${rv[i].s}</b>${arrow(rv[i].mv)}</span>${rv[i].c?`<span class="${rv[i].c>0?"up":"dn"}"><b>${classMove(rv[i])}</b></span>`:""}${rv[i].was?`<span class="dim">Old title: ${rv[i].was}</span>`:""}<span>${rv[i].l}: <b class="ti">${rv[i].t}</b></span></span>`:""}<span class="dim sm">${st.ph[i]} of 10 phases${p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""}</span>${steps(st.ph[i],p.pl)}</div></div>`}).join("");
 }
 // Every finished game, newest first, under a month heading: the day, start and end time, length, rounds, mode and
 // winning score. Games deleted from the home screen stay here (only "Delete forever" removes them).
@@ -247,11 +249,11 @@ function stats(){
     g.rounds.forEach((r,k)=>{const e=r[i],ph=st.hist[k].ph[i]; if(e){ q.rn++; if(e.pts===0) q.rw++; } if(!e||ph>=10) return; q.on[ph]++; q.sum[ph]+=e.pts;
       if(g.mode==="classic"){ q.att[ph]++; if(st.hist[k+1].ph[i]>ph) q.made[ph]++; }});});});
   const L=Object.values(P).sort((x,y)=>y.w-x.w||y.w/y.n-x.w/x.n||x.pos/x.n-y.pos/y.n||x.pts/x.n-y.pts/y.n);
-  const card=(p,k)=>{ const open=f.open[p.id],mx=Math.max(1,...p.sum.map((s,j)=>p.on[j]?s/p.on[j]:0));
+  const FC=facer(L),card=(p,k)=>{ const open=f.open[p.id],mx=Math.max(1,...p.sum.map((s,j)=>p.on[j]?s/p.on[j]:0));
     const kv=(t,v)=>`<span><small>${t}</small><b>${v}</b></span>`;
     const bars=Array.from({length:10},(_,j)=>{ const rate=f.pb==="rate",has=rate?p.att[j]:p.on[j],v=!has?null:rate?Math.round(100*p.made[j]/p.att[j]):Math.round(p.sum[j]/p.on[j]);
       return `<div class="pb"><span class="dim">Phase ${j+1}</span><div class="trk"><i style="width:${v==null?0:rate?v:100*v/mx}%;background:${COL[p.pl]}"></i></div><b>${v==null?"–":rate?v+"%":v}</b></div>`; }).join("");
-    return `<div class="card"><div class="row"><b class="grow cut" style="font-size:21px">${esc(p.name)}</b><span class="dim sm">${nth(k+1)}</span></div>${steps(Math.round(p.ph/p.n),p.pl)}
+    return `<div class="card"><div class="row">${FC(k)}<b class="grow cut" style="font-size:21px">${esc(p.name)}</b><span class="dim sm">${nth(k+1)}</span></div>${steps(Math.round(p.ph/p.n),p.pl)}
       <div class="kv">${kv("Games won",`${p.w} of ${p.n}`)}${kv("Game win rate",Math.round(100*p.w/p.n)+"%")}${kv("Rounds won",`${p.rw} of ${p.rn}`)}${kv("Round win rate",p.rn?Math.round(100*p.rw/p.rn)+"%":"–")}${kv("Average score",Math.round(p.pts/p.n))}${kv("Average phases",(p.ph/p.n).toFixed(p.ph%p.n?1:0))}${kv("Best score",p.best)}${kv("Games played",p.n)}</div>
       <button class="pbh" data-a="pbo" data-v="${p.id}" aria-expanded="${!!open}"><span>Phase breakdown</span><span>${open?"Hide":"Show"}</span></button>
       ${open?`${chips("pb",[["rate","Success rate"],["pts","Average points"]])}<p class="dim sm" style="margin:8px 0 4px">${f.pb==="rate"?"How often the phase was made in a round spent on it. Classic games only.":"Points scored in rounds spent on that phase. Lower is better."}</p>${bars}`:""}</div>`; };
@@ -324,7 +326,7 @@ const seat=id=>S.players.findIndex(p=>p.id===id), GRIP=svg("M5 8h14M5 12h14M5 16
 function setup(){
   const u=U.setup,s=u.sel.sort((a,b)=>seat(a)-seat(b)),nm=id=>esc(S.players.find(p=>p.id===id).name);
   return `<div class="head"><button class="ib" data-a="tab" data-v="home" aria-label="Back">${BACK}</button><h1>New game</h1><span class="ib"></span></div>
-  <h2 style="margin-top:18px">Who's playing?</h2>${listed().length>1?`<p class="dim sm">Drag the lines to change the seat order.</p>`:""}<div class="rows" id="seats">${listed().map(p=>{const k=s.indexOf(p.id);return `<div style="gap:4px"><button class="grip" data-id="${p.id}" aria-label="Move ${esc(p.name)}. Drag, or use the up and down arrow keys">${GRIP}</button><button class="pick" data-a="pick" data-v="${p.id}" aria-pressed="${k>=0}"><span class="grow cut">${esc(p.name)}</span><b>${k>=0?k+1:""}</b></button><button class="ib dim" data-a="editp" data-v="${p.id}" aria-label="Edit ${esc(p.name)}">${PEN}</button></div>`}).join("")}</div>
+  <h2 style="margin-top:18px">Who's playing?</h2>${listed().length>1?`<p class="dim sm">Drag the lines to change the seat order.</p>`:""}<div class="rows" id="seats">${(F=>listed().map((p,i)=>{const k=s.indexOf(p.id);return `<div style="gap:4px"><button class="grip" data-id="${p.id}" aria-label="Move ${esc(p.name)}. Drag, or use the up and down arrow keys">${GRIP}</button><button class="pick" data-a="pick" data-v="${p.id}" aria-pressed="${k>=0}">${F(i,"f34")}<span class="grow cut">${esc(p.name)}</span><b>${k>=0?k+1:""}</b></button><button class="ib dim" data-a="editp" data-v="${p.id}" aria-label="Edit ${esc(p.name)}">${PEN}</button></div>`}).join(""))(facer(listed()))}</div>
   <div class="chips" style="margin-top:14px"><button data-a="sheet" data-v="player">Add a player</button>${S.players.length?`<button data-a="sheet" data-v="people">Edit players</button>`:""}</div>
   ${s.length>1?`<h2>Who deals first?</h2><div class="chips">${s.map(id=>`<button class="dl" data-a="first" data-v="${id}" aria-pressed="${u.track&&u.first===id}">${nm(id)}</button>`).join("")}<button class="nt" data-a="first" data-v="" aria-pressed="${!u.track}">Don't track</button></div>${u.track?`<p class="dim sm" style="margin-top:10px">After that, whoever scores the most points in a round deals the next one.</p>`:""}`:""}
   <h2>Rules</h2><button class="btn" style="text-align:left;background:var(--s1);font-weight:600" data-a="more" aria-expanded="${!!u.more}">${MODES[u.mode][0]}, ${{std:"standard",mix:"shuffled",own:"custom"}[u.set]} phases<span class="dim" style="float:right">${u.more?"Hide":"Change"}</span></button>
@@ -359,9 +361,9 @@ function game(){
   const g=G(),k=roundIx(),st=replay(g,k),rk=ranked(g),d=draft(),D=g.track?dealer(g,k):-1,[m,ft]=footText();
   return `<div class="head">${U.edit?`<button class="ib" data-a="editoff" aria-label="Stop correcting">${X_}</button>`:`<button class="ib" data-a="tab" data-v="home" aria-label="Save and go home">${BACK}</button>`}<div>${U.edit?"Correct round":"Round"} ${k+1}${U.edit?"":`<br><button id="clock" data-a="pause" aria-label="Game time, tap to pause or continue">${clockText(g)}</button>`}</div>${U.edit?`<span class="ib"></span>`:`<button class="ib" data-a="sheet" data-v="opts" aria-label="Game options">${MORE}</button>`}</div>
   ${U.edit?"":liveStrip(g,k)}
-  ${g.players.map((p,i)=>{const e=d[i],ph=Math.min(10,st.ph[i]+1); if(!e) return U.edit?"":`<div class="pl"><div class="nm">${esc(p.name)}</div><span class="dim sm">Joins in round ${p.join.k+1}</span></div>`;
-   return `<div class="pl" style="--c:${COL[p.pl]}"><div class="top"><div class="grow"><span class="nm cut">${esc(p.name)}</span><div class="row" style="gap:2px 8px;flex-wrap:wrap"><b style="white-space:nowrap">${fin(g,st,i)?"Phase 10 done":`Phase ${ph}`}</b>${D===i?`<span class="tag">Dealer</span>`:""}</div><div class="dim sm">${fin(g,st,i)?"Go out to win":esc(g.phases[ph-1])}</div><div class="dim sm">${plural(st.tot[i],"point")}${U.edit?"":`, <span style="white-space:nowrap">${rankText(rk[i]).toLowerCase()}</span>`}</div></div>
-   <div class="ctl">${g.mode==="shared"?"":fin(g,st,i)?`<div class="fin">All 10 phases done</div>`:pp(i,e,ph)}<div class="step"><button data-a="nud" data-v="${i},-5" aria-label="${esc(p.name)}, minus 5">−</button><input id="s${i}" class="${e.pts%5?"odd":""}" data-pts="${i}" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="–" aria-label="Points for ${esc(p.name)}" value="${e.pts??""}"><button data-a="nud" data-v="${i},5" aria-label="${esc(p.name)}, plus 5">+</button></div></div></div>${awRow(i,e,p.name,steps(st.ph[i],p.pl))}</div>`}).join("")}
+  ${(F=>g.players.map((p,i)=>{const e=d[i],ph=Math.min(10,st.ph[i]+1); if(!e) return U.edit?"":`<div class="pl"><div class="nm">${esc(p.name)}</div><span class="dim sm">Joins in round ${p.join.k+1}</span></div>`;
+   return `<div class="pl" style="--c:${COL[p.pl]}"><div class="top"><div class="grow"><div class="who">${F(i,"f34")}<span class="nm cut">${esc(p.name)}</span></div><div class="row" style="gap:2px 8px;flex-wrap:wrap"><b style="white-space:nowrap">${fin(g,st,i)?"Phase 10 done":`Phase ${ph}`}</b>${D===i?`<span class="tag">Dealer</span>`:""}</div><div class="dim sm">${fin(g,st,i)?"Go out to win":esc(g.phases[ph-1])}</div><div class="dim sm">${plural(st.tot[i],"point")}${U.edit?"":`, <span style="white-space:nowrap">${rankText(rk[i]).toLowerCase()}</span>`}</div></div>
+   <div class="ctl">${g.mode==="shared"?"":fin(g,st,i)?`<div class="fin">All 10 phases done</div>`:pp(i,e,ph)}<div class="step"><button data-a="nud" data-v="${i},-5" aria-label="${esc(p.name)}, minus 5">−</button><input id="s${i}" class="${e.pts%5?"odd":""}" data-pts="${i}" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="–" aria-label="Points for ${esc(p.name)}" value="${e.pts??""}"><button data-a="nud" data-v="${i},5" aria-label="${esc(p.name)}, plus 5">+</button></div></div></div>${awRow(i,e,p.name,steps(st.ph[i],p.pl))}</div>`}).join(""))(facer(g.players))}
   ${U.edit?"":`<button class="btn ghost" style="margin-top:18px" data-a="sheet" data-v="join">Add a player</button>`}
   <div class="bar"><button id="foot" class="btn pri ${m?"wait":""}" data-a="submit">${ft}</button></div>`;
 }
@@ -391,8 +393,8 @@ function chart(g,pin){
 const PODH=[150,108,78];
 function podSlots(g,st){ const r=ranks(st),top=r.order.slice(0,3); return (top.length>2?[top[1],top[0],top[2]]:[top[1],top[0]]).map(i=>({i,pl:r.order.indexOf(i),rank:r.rank[i]})); }
 function podium(g,st){
-  return `<div class="pod" role="img" aria-label="Podium: ${podSlots(g,st).slice().sort((a,b)=>a.pl-b.pl).map(s=>`${nth(s.rank)} ${esc(g.players[s.i].name)}, ${st.tot[s.i]} points`).join("; ")}">${podSlots(g,st).map(s=>{const p=g.players[s.i];
-    return `<div class="pc${s.pl?"":" win"}" style="--c:${COL[p.pl]};--d:${(2-s.pl)*120}ms"><b class="cut">${esc(p.name)}</b><span class="dim sm">${st.tot[s.i]} points</span><div class="pbk" style="height:${PODH[s.pl]}px"><span>${s.rank}</span><em>${st.ph[s.i]} of 10 phases</em></div></div>`}).join("")}</div>`;
+  const F=facer(g.players); return `<div class="pod" role="img" aria-label="Podium: ${podSlots(g,st).slice().sort((a,b)=>a.pl-b.pl).map(s=>`${nth(s.rank)} ${esc(g.players[s.i].name)}, ${st.tot[s.i]} points`).join("; ")}">${podSlots(g,st).map(s=>{const p=g.players[s.i];
+    return `<div class="pc${s.pl?"":" win"}" style="--c:${COL[p.pl]};--d:${(2-s.pl)*120}ms">${F(s.i)}<b class="cut">${esc(p.name)}</b><span class="dim sm">${st.tot[s.i]} points</span><div class="pbk" style="height:${PODH[s.pl]}px"><span>${s.rank}</span><em>${st.ph[s.i]} of 10 phases</em></div></div>`}).join("")}</div>`;
 }
 function result(){
   const g=G(),st=replay(g),w=winners(g),i0=w[0],rm=roundMs(g),ok=rm.map((t,k)=>[t,k+1]).filter(x=>x[0]!=null).sort((a,b)=>a[0]-b[0]),R=g.rounds.length;
@@ -457,15 +459,16 @@ const LOGO=new Image(); LOGO.src="logo.webp";
 async function makePoster(){
   const g=G(),id=g.id,st=replay(g),r=ranks(st),w=winners(g),n=g.players.length,R=g.rounds.length,fun=roasts(g),rv=reveal(g),rm=roundMs(g),L=20,W=540,E=W-L,GOLD="#ffc62e"; poster=null;
   let lh=0; if(location.protocol.startsWith("http")) try{ await LOGO.decode(); lh=190; }catch(e){}
-  let y=0,o=""; const DIM="#a9b3c9",LINE="#2b3550";
+  let y=0,o=""; const PH=g.players.map(p=>S.players.find(q=>q.id===p.id)?.photo),FS=[],DIM="#a9b3c9",LINE="#2b3550";
   const T=(x,yy,t,size,{b=400,f="#ffffff",a="start",ls=0}={})=>o+=`<text x="${x}" y="${yy}" font-size="${size}" font-weight="${b}" fill="${f}" text-anchor="${a}" letter-spacing="${ls}">${esc(t)}</text>`;
   const rule=yy=>o+=`<rect x="${L}" y="${yy}" width="${E-L}" height="1" fill="${LINE}"/>`, H2=t=>{y+=52;T(L,y,t,21,{b:800,ls:-.5});y+=12;};
   const title=names(w.map(i=>g.players[i].name))+(w.length>1?" tie!":" wins!");
   T(L,40,"Phase 10 Scorer",15,{b:700}); T(E,40,day(g.start,{day:"numeric",month:"long",year:"numeric"}),15,{f:DIM,a:"end"});
   T(L,110,title,Math.min(58,880/title.length),{b:800,ls:-2,f:GOLD}); y=150;
   // Podium, same as the result page: 2nd · 1st · 3rd
-  { const sl=podSlots(g,st),wd=s=>s.pl?150:180,tw=sl.reduce((a,s)=>a+wd(s),0)+(sl.length-1)*10,base=y+214; let x=L+(E-L-tw)/2;
+  { const sl=podSlots(g,st),wd=s=>s.pl?150:180,tw=sl.reduce((a,s)=>a+wd(s),0)+(sl.length-1)*10,base=y+214+(PH.some(Boolean)?108:0); let x=L+(E-L-tw)/2;
     sl.forEach(s=>{ const p=g.players[s.i],h=PODH[s.pl],w0=wd(s),cx=x+w0/2,top=base-h,cut=t=>t.length>14?t.slice(0,13)+"…":t;
+      if(PH.some(Boolean)){ const q=s.pl?33:44,cy=top-54-q; o+=`<circle cx="${cx}" cy="${cy}" r="${q}" fill="#0d1220" stroke="${s.pl?COL[p.pl]:GOLD}" stroke-width="3"/>`; if(PH[s.i]) FS.push([PH[s.i],cx,cy,q-1.5]); else T(cx,cy+q*.36,[...p.name][0].toUpperCase(),q,{b:800,f:DIM,a:"middle"}); }
       T(cx,top-30,cut(p.name),s.pl?16:18,{b:800,a:"middle"}); T(cx,top-11,`${st.tot[s.i]} points`,13.5,{f:DIM,a:"middle"});
       o+=`<path d="M${x} ${base}V${top+10}q0-10 10-10h${w0-20}q10 0 10 10V${base}z" fill="${COL[p.pl]}"${s.pl?"":` stroke="${GOLD}" stroke-width="3"`}/>`;
       T(cx,top+(s.pl?52:62),s.rank,s.pl?40:54,{b:850,f:"#0c0e10",a:"middle"}); if(!s.pl) T(cx,base-14,`${st.ph[s.i]} of 10 phases`,13,{b:650,f:"#0c0e10",a:"middle"});
@@ -491,7 +494,9 @@ async function makePoster(){
     line(["Total",...st.tot,g.nt?"–":hms(elapsed(g))],{b:800}); y+=24; T(L,y,"✓ means the phase was completed that round.",13,{f:DIM});
   }
   const H=Math.ceil(y+36+lh), s=`<svg xmlns="http://www.w3.org/2000/svg" width="${W*2}" height="${H*2}" viewBox="0 0 ${W} ${H}" font-family="-apple-system,system-ui,'Segoe UI',sans-serif"><rect width="${W}" height="${H}" fill="#000"/><g transform="translate(0 ${lh})">${o}</g></svg>`;
-  const im=new Image(); im.onload=()=>{const c=document.createElement("canvas");c.width=W*2;c.height=H*2;const x=c.getContext("2d");x.drawImage(im,0,0,W*2,H*2);if(lh) x.drawImage(LOGO,W-274,16,548,360);c.toBlob(b=>{if(b&&U.gid===id) poster={id,b}},"image/png")}; im.onerror=()=>toast("The picture could not be made"); im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s);
+  // The photos go on the canvas themselves: Safari may skip pictures inside an SVG
+  const pics=(await Promise.all(FS.map(async([u,...a])=>{ const i=new Image(); i.src=u; try{ await i.decode(); return [i,...a]; }catch(e){ return null; } }))).filter(Boolean);
+  const im=new Image(); im.onload=()=>{const c=document.createElement("canvas");c.width=W*2;c.height=H*2;const x=c.getContext("2d");x.drawImage(im,0,0,W*2,H*2);if(lh) x.drawImage(LOGO,W-274,16,548,360);pics.forEach(([i,cx,cy,q])=>{ x.save(); x.beginPath(); x.arc(cx*2,(cy+lh)*2,q*2,0,7); x.clip(); x.drawImage(i,(cx-q)*2,(cy+lh-q)*2,q*4,q*4); x.restore(); });c.toBlob(b=>{if(b&&U.gid===id) poster={id,b}},"image/png")}; im.onerror=()=>toast("The picture could not be made"); im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s);
 }
 async function giveFile(blob,name,title){
   const f=new File([blob],name,{type:blob.type});
