@@ -167,8 +167,8 @@ const stairs=(n,c)=>`<div class="stairs" ${c==null?"":`style="--c:${COL[c]}"`} a
 function render(top){ $("#app").innerHTML={home,history,stats,players,setup,game,result}[U.view](); drawSheet(false); if(top) scrollTo(0,0); wake(U.view==="game"); }
 function go(view,extra={}){ Object.assign(U,{view,sheet:null,edit:null,scrub:null,bin:null},extra); render(true); if(view==="result") makePoster(); }
 function openSheet(t,x={}){ $("#toast").hidden=true; U.sheet={t,...x}; drawSheet(true);
-  // Adding a name: the box is ready to type in at once. Not when there are saved names to tap first, because the phone's keyboard would cover them
-  (t==="player"&&!x.id&&!$("#before")?.innerHTML?$("#pname"):$("#sheet .sh")).focus({preventScroll:true}); }
+  // Adding a name: the box is ready to type in at once (user's wish, also when saved names are shown above it)
+  (t==="player"&&!x.id?$("#pname"):t==="join"?$("#sheet input:not([readonly])"):$("#sheet .sh")).focus({preventScroll:true}); }
 function closeSheet(){ U.sheet=null; render(); }
 function drawSheet(anim){
   const el=$("#sheet"),old=$("#sheet .sh"),y=old?old.scrollTop:0; el.hidden=!U.sheet; document.body.style.overflow=U.sheet?"hidden":"";
