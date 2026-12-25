@@ -193,10 +193,11 @@ function home(){
 }
 // End of the game: what it did to everyone's place in the Players ranking, and the title they carry now
 function reveal(g){ const now=played(g),T=titles(now),old=titles(played(g,true)); return g.players.map(p=>{ const x=now.find(y=>y.p.id===p.id); if(!x||!x.n) return null; const t=T.get(p.id)[0],was=old.get(p.id)[0];
-  return {mv:x.mv,s:!x.on?`First time ranked, now Rank ${x.rk}`:x.mv>0?`Ranked up, now Rank ${x.rk}`:x.mv<0?`Ranked down, now Rank ${x.rk}`:`Still Rank ${x.rk}`,l:was===t?"Keeps the title":"New title",t,was:was===t?"":was}; }); }
+  return {mv:x.mv,s:!x.on?`First time ranked, now Rank ${x.rk}`:x.mv>0?`Ranked up, now Rank ${x.rk}`:x.mv<0?`Ranked down, now Rank ${x.rk}`:`Still Rank ${x.rk}`,c:x.on?LEVEL.indexOf(cls(x))-LEVEL.indexOf(cls({n:x.on,w:x.ow})):0,k:CLASS[cls(x)][1],l:was===t?"Keeps the title":"New title",t,was:was===t?"":was}; }); }
+const classMove=v=>v.c>0?`Moved up to ${v.k}`:`Dropped to ${v.k}`;
 function standRows(g,fun,rv){
   const st=replay(g),r=ranks(st);
-  return r.order.map(i=>{const p=g.players[i];return `<div class="st"><span class="r">${r.rank[i]}</span><div class="grow"><div class="row"><b class="grow cut" style="font-size:18px">${esc(p.name)}</b><b>${st.tot[i]}</b></div>${fun?`<b class="sm" style="display:block;margin-top:2px">${fun[i].t}</b><span class="dim sm" style="display:block">${fun[i].c}</span>`:""}${rv&&rv[i]?`<span class="rv sm"><span class="${rv[i].mv>0?"up":rv[i].mv<0?"dn":""}"><b>${rv[i].s}</b>${arrow(rv[i].mv)}</span>${rv[i].was?`<span class="dim">Old title: ${rv[i].was}</span>`:""}<span>${rv[i].l}: <b class="ti">${rv[i].t}</b></span></span>`:""}<span class="dim sm">${st.ph[i]} of 10 phases${p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""}</span>${steps(st.ph[i],p.pl)}</div></div>`}).join("");
+  return r.order.map(i=>{const p=g.players[i];return `<div class="st"><span class="r">${r.rank[i]}</span><div class="grow"><div class="row"><b class="grow cut" style="font-size:18px">${esc(p.name)}</b><b>${st.tot[i]}</b></div>${fun?`<b class="sm" style="display:block;margin-top:2px">${fun[i].t}</b><span class="dim sm" style="display:block">${fun[i].c}</span>`:""}${rv&&rv[i]?`<span class="rv sm"><span class="${rv[i].mv>0?"up":rv[i].mv<0?"dn":""}"><b>${rv[i].s}</b>${arrow(rv[i].mv)}</span>${rv[i].c?`<span class="${rv[i].c>0?"up":"dn"}"><b>${classMove(rv[i])}</b></span>`:""}${rv[i].was?`<span class="dim">Old title: ${rv[i].was}</span>`:""}<span>${rv[i].l}: <b class="ti">${rv[i].t}</b></span></span>`:""}<span class="dim sm">${st.ph[i]} of 10 phases${p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""}</span>${steps(st.ph[i],p.pl)}</div></div>`}).join("");
 }
 // Every finished game, newest first, under a month heading: the day, start and end time, length, rounds, mode and
 // winning score. Games deleted from the home screen stay here (only "Delete forever" removes them).
@@ -259,31 +260,33 @@ function played(upto,without){ const gs=upto?S.games.filter(x=>x.start<upto.star
   const o=r.filter(x=>x.on),was=x=>({w:x.ow,n:x.on}); o.forEach(x=>x.mv=o.filter(y=>better(was(y),was(x))).length-o.filter(y=>better(y,x)).length); return l; }
 const daysAgo=t=>Math.round((new Date().setHours(0,0,0,0)-new Date(t).setHours(0,0,0,0))/864e5);
 const ago=t=>{ const d=daysAgo(t); return d<1?"today":d===1?"yesterday":d<31?d+" days ago":day(t,{day:"numeric",month:"short",year:"numeric"}); };
-// Funny titles: all the ones that are true for this player. K = King, Queen or Boss, picked by the user (never guessed from a name)
-const CROWN={k:"King",q:"Queen","":"Boss"};
-function fame(x,l){ const K=CROWN[x.p.t||""],top=k=>x[k]>0&&l.every(y=>y===x||y[k]<x[k]),away=x.last&&!x.then?daysAgo(x.last):0,o=[],add=(...a)=>o.push(...a);
-  // New players are all just "Newbie" until their first game is finished
-  if(!x.n) return [["Newbie",x.live?"In their first game right now.":"Hasn't played yet."]];
-  if(x.champ) return [[K+" of the Table","Won the last game. Won't stop mentioning it."],[K+" of Bragging","Won the last game. We've all heard."],[K+" of the Cards","Won the last game. Please bow."]];
-  if(away>30) return [[K+" of Excuses",`Not seen for ${away} days. Send snacks.`],[K+" of Ghosting",`Vanished ${away} days ago. Read, no reply.`],[K+" of Maybe Next Week",`It has been ${away} days.`]];
-  if(x.n===1) return x.w?[["Lucky Noob","One game, one win. Retire now."],["Suspicious Noob","Won their first game. Check the sleeves."]]
-    :[["Certified Noob","One game in. Still learning everyone's tricks."],["Baby Noob","One game old. So cute, so lost."],["Hopeful Noob","Lost once. Still believes."],["Noob With a Plan","The plan did not work in game one."],["Official Noob","One game played. Paperwork complete."],["Noob Deluxe","Same as a noob, but with style."]];
-  if(x.rk===1&&x.w>1) add([K+" of Everything",`${x.w} wins. Everyone wants that spot.`],[K+" of Winning",`${x.w} wins. It's getting annoying.`]);
-  if(!x.w) add([K+" of Almost",`${x.n} games, no wins. Any day now.`],[K+" of Next Time",`${x.n} games of "next time for sure".`],["Professional Noob",`${x.n} games of experience. Zero wins.`],[K+" of Moral Victories",`No wins in ${x.n} games. Great attitude.`]);
-  if(top("zero")) add([K+" of Quick Exits",`Went out ${x.zero} times. Gone before you blink.`],[K+" of Empty Hands",`${x.zero} rounds with 0 points.`]);
-  if(top("big")&&x.big>=50) add([K+" of Heavy Hands",`Once got caught with ${x.big} points.`],[K+" of Card Hoarding",`${x.big} points in one round. A record.`]);
-  if(top("aw")) add([K+" of AW",`Used ${plural(x.aw,"AW")}. We heard every one.`]);
-  if(top("n")&&x.n>2) add([K+" of Showing Up",`${x.n} games. Never misses a night.`]);
-  if(x.tail) add([K+" of Revenge","Last in the last game. Plotting something."],[K+" of the Basement","Last in the last game. Nice and quiet there."]);
-  if(x.w&&x.w/x.n>=.5) add([K+" of Luck","Wins at least half the time. Very suspicious."]);
-  return o.length?o:[[K+" of Surprises","Wins when nobody is looking."],[K+" of Chill","Not first, not last, not worried."],[K+" of the Middle","Somebody has to rule it."]]; }
-// Everyone gets a different one while there is a choice, and it moves on after each game played
-function titles(l){ const used=new Set(),m=new Map(); [...l].sort((a,b)=>az(a.p,b.p)).forEach(x=>{ const o=fame(x,l),h=[...x.p.id].reduce((s,c)=>(s*31+c.charCodeAt(0))>>>0,7)+x.n,q=o.map((_,k)=>o[(h+k)%o.length]),t=q.find(y=>!used.has(y[0]))||q[0]; used.add(t[0]); m.set(x.p.id,t); }); return m; }
+// Classes, from finished games only: Newbie (none yet), Noob (no wins or under 15%), Pro (3+ games and 40% or more), Intermediate (the rest)
+const CLASS={pro:["Pros","Pro","Wins 40% or more, 3 games at least"],mid:["Intermediate","Intermediate","Wins now and then"],noob:["Noobs","Noob","No wins yet, or hardly any"],newbie:["Newbies","Newbie","No finished game yet"]}, LEVEL=["newbie","noob","mid","pro"];
+const cls=x=>!x.n?"newbie":!x.w||x.w/x.n<.15?"noob":x.n>=3&&x.w/x.n>=.4?"pro":"mid";
+// Funny titles. King or Queen is picked by the user, never guessed from a name; without a pick a Pro is a Ruler and a Noob a Boss. Intermediate is always a Boss
+const crown=(c,t)=>c==="mid"?"Boss":t==="k"?"King":t==="q"?"Queen":c==="pro"?"Ruler":"Boss";
+function fame(x,l){ const c=cls(x),K=crown(c,x.p.t),top=k=>x[k]>0&&l.every(y=>y===x||y[k]<x[k]),away=x.last&&!x.then?daysAgo(x.last):0,f=[],add=(...a)=>a.forEach(y=>f.push([K+" of "+y[0],y[1]]));
+  const all=XT[c].map(y=>[y[0][0]==="="?y[0].slice(1):K+" of "+y[0],y[1]]); if(!x.n) return {all,facts:f};
+  // facts = titles that are only given when they really happened
+  if(away>30) add(["Ghosting",`Vanished ${away} days ago. Read, no reply.`],["Excuses",`Not seen for ${away} days. Send snacks.`],["Maybe Next Week",`It has been ${away} days.`]);
+  if(x.champ) add(["the Last Game","Won it. Won't stop mentioning it."],["Fresh Victory","Won the last game. We've all heard."]);
+  if(x.rk===1&&x.w>1) add(["the Ranking",`Rank 1 with ${x.w} wins.`]);
+  if(x.n===1&&x.w) add(["Beginner's Luck","One game, one win. Retire now."],["First Impressions","Won their very first game."]);
+  if(top("zero")) add(["Quick Exits",`Went out ${plural(x.zero,"time")}. Gone before you blink.`],["Empty Hands",`${plural(x.zero,"round")} with 0 points.`]);
+  if(top("big")&&x.big>=50) add(["Heavy Hands",`Once got caught with ${x.big} points.`],["Card Hoarding",`${x.big} points in one round. A record.`]);
+  if(top("aw")) add(["AW",`Used ${plural(x.aw,"AW")}. We heard every one.`]);
+  if(top("n")&&x.n>2) add(["Showing Up",`${x.n} games. Never misses a night.`]);
+  if(x.tail) add(["Revenge","Last in the last game. Plotting something."],["the Basement","Last in the last game. Nice and quiet there."]);
+  if(!x.w&&x.n>1) f.push(["Professional Noob",`${x.n} games of experience. Zero wins.`]);
+  return {all,facts:f}; }
+// Each finished game moves a player on to another title; about one in three is a fact. Nobody shares a title. Oldest players choose first, so a new name never changes theirs
+function titles(l){ const used=new Set(),m=new Map(); [...l].sort((a,b)=>a.p.id<b.p.id?-1:1).forEach(x=>{ const {all,facts}=fame(x,l),h=[...x.p.id].reduce((s,c)=>(s*31+c.charCodeAt(0))>>>0,7)%9973+x.n;
+    const q=all.map((_,k)=>all[(h+k*7)%all.length]),f=facts.map((_,k)=>facts[(h+k)%facts.length]),o=h%3===0?[...f,...q]:q,t=o.find(y=>!used.has(y[0]))||o[0]; used.add(t[0]); m.set(x.p.id,t); }); return m; }
 const longDay=t=>day(t,{day:"numeric",month:"short",year:"numeric"});
 const TRASH=svg("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5");
 function players(){ const l=played().sort((a,b)=>az(a.p,b.p)),T=titles(l);
   return `<h1>Players</h1><p class="dim sm" style="margin-bottom:6px">${l.length?"Swipe a name left to remove it, or tap or hold it.":"No names yet. Add your friends here, then just tap their names in a new game."}</p>
-  <div class="rows ppl">${l.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><span class="del bad" aria-hidden="true">${TRASH}</span><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><b class="cut">${esc(x.p.name)}</b><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut">${x.n?`${nth(x.rk)}${arrow(x.mv)}, ${plural(x.w,"win")} in ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:""}</span>${x.n&&!o?`<span class="wr"><b>${Math.round(x.w/x.n*100)}%</b><span class="dim">win rate</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>
+  ${["pro","mid","noob","newbie"].map(k=>{ const v=l.filter(x=>cls(x)===k); return v.length?`<h2 class="cl ${k}">${CLASS[k][0]} <span>${v.length}</span></h2><p class="dim sm">${CLASS[k][2]}</p><div class="rows ppl">${v.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><span class="del bad" aria-hidden="true">${TRASH}</span><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><b class="cut">${esc(x.p.name)}</b><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut">${x.n?`${nth(x.rk)}${arrow(x.mv)}, ${plural(x.w,"win")} in ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:""}</span>${x.n&&!o?`<span class="wr"><b>${Math.round(x.w/x.n*100)}%</b><span class="dim">win rate</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>`:""; }).join("")}
   <button class="btn" style="margin-top:18px" data-a="sheet" data-v="player">Add a name</button>${tabs()}`; }
 // Saved names that aren't in this game yet, as buttons to tap
 const nameChips=(l,act,on)=>l.length?`<div class="chips names">${l.map(p=>`<button data-a="${act}" data-v="${p.id}" aria-pressed="${on===p.name}">${esc(p.name)}</button>`).join("")}</div>`:"";
@@ -438,7 +441,7 @@ async function makePoster(){
   H2("Standings");
   r.order.forEach(i=>{const p=g.players[i]; T(L,y+28,r.rank[i],17,{b:800,f:DIM}); T(L+34,y+28,p.name,19,{b:750}); T(E,y+28,st.tot[i],19,{b:750,a:"end"});
     T(L+34,y+50,fun[i].t,14.500,{b:700}); T(L+34,y+70,fun[i].c,14,{f:DIM}); T(L+34,y+90,`${st.ph[i]} of 10 phases`+(p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""),13.500,{f:DIM});
-    const v=rv[i],dn=v?(v.was?40:22):0; if(v){ T(L+34,y+112,v.s+(v.mv?` ${v.mv>0?"▲":"▼"}${Math.abs(v.mv)}`:""),13.5,{b:700,f:v.mv>0?"#2fd08c":v.mv<0?"#ff6b5e":"#ffffff"}); T(E,y+112,`${v.l}: ${v.t}`,13.5,{b:700,f:GOLD,a:"end"}); if(v.was) T(E,y+130,`Old title: ${v.was}`,13,{f:DIM,a:"end"}); }
+    const v=rv[i],dn=v?(v.was||v.c?40:22):0; if(v){ T(L+34,y+112,v.s+(v.mv?` ${v.mv>0?"▲":"▼"}${Math.abs(v.mv)}`:""),13.5,{b:700,f:v.mv>0?"#2fd08c":v.mv<0?"#ff6b5e":"#ffffff"}); T(E,y+112,`${v.l}: ${v.t}`,13.5,{b:700,f:GOLD,a:"end"}); if(v.c) T(L+34,y+130,classMove(v),13,{b:700,f:v.c>0?"#2fd08c":"#ff6b5e"}); if(v.was) T(E,y+130,`Old title: ${v.was}`,13,{f:DIM,a:"end"}); }
     for(let k=0;k<10;k++) o+=`<rect x="${L+34+k*46.900}" y="${y+101+dn}" width="43" height="4" rx="2" fill="${k<st.ph[i]?COL[p.pl]:"#1b2338"}"/>`; y+=118+dn; rule(y); });
   const aw=awards(g,st);
   if(aw.length){ H2("Game awards"); aw.forEach(x=>{ o+=`<rect x="${L}" y="${y+12}" width="4" height="44" rx="2" fill="${COL[g.players[x.i].pl]}"/>`; T(L+16,y+28,`${x.t}: ${g.players[x.i].name}`,16,{b:750}); T(L+16,y+50,x.c,14,{f:DIM}); y+=60; }); }
@@ -472,7 +475,7 @@ const SH={
   rounds(){ const g=G(),st=replay(g); return shHead("Correct a round","Tap a round to correct it. Other rounds stay as they are.")+rows(g.rounds.map((r,k)=>`<button data-a="fix" data-v="${k}"><span class="grow"><b>Round ${k+1}</b>${rline(g,st,k)}</span><span class="dim">›</span></button>`).reverse().join("")); },
   people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
   player(x){ const p=S.players.find(q=>q.id===x.id); x.name??=p?.name??""; if(p) x.ti??=p.t||"";
-    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<input class="txt" style="margin-top:12px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(h.first)}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">Funny title</p><div class="chips" style="margin-bottom:20px">${Object.entries(CROWN).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
+    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<input class="txt" style="margin-top:12px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(h.first)}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">King or Queen? For the funny titles</p><div class="chips" style="margin-bottom:20px">${Object.entries({k:"King",q:"Queen","":"Neither"}).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
   join(x){ const g=G(),st=replay(g),rest=saved(g.players.map(q=>q.id)),sh=g.mode==="shared"; x.name??=""; x.ph??=sh?g.rounds.length+1:1; x.pts??=0;
     if(g.players.length>=MAXP) return shHead("Add a player")+`<p class="dim">This game already has ${MAXP} players.</p>`;
     return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<input class="txt" style="margin-top:14px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}">
