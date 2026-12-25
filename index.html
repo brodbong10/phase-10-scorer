@@ -84,6 +84,7 @@ nav{border-top:0;position:relative}nav::before{content:"";position:absolute;left
 /* drag handle */
 .grip{width:44px;height:44px;margin-left:-11px;display:grid;place-items:center;flex:none;color:var(--dim);touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .dragging{-webkit-user-select:none;user-select:none}.dragging>*{transition:transform .18s}.dragging>.held{transition:none;position:relative;z-index:2;background:var(--s2);border-radius:14px;border-color:transparent;box-shadow:0 0 0 2px #fff,0 0 28px -2px #1f7bff}.held .grip{color:#fff;cursor:grabbing}
+.names{max-height:206px;overflow-y:auto;overscroll-behavior:contain}.names button{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 /* AW: two small quiet buttons, no animation */
 .awr{display:flex;align-items:center}.awr .grow{padding-right:10px}.awt{display:block;margin-top:6px;color:var(--dim)}
 .awc{width:46px;height:44px;display:grid;place-items:center;flex:none}.awc span{width:38px;height:28px;border-radius:8px;border:1px solid #6b7690;display:grid;place-items:center;font-size:13px;font-weight:650}
