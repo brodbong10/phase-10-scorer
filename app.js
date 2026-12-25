@@ -412,7 +412,7 @@ const SH={
   rounds(){ const g=G(),st=replay(g); return shHead("Correct a round","Tap a round to correct it. Other rounds stay as they are.")+rows(g.rounds.map((r,k)=>`<button data-a="fix" data-v="${k}"><span class="grow"><b>Round ${k+1}</b>${rline(g,st,k)}</span><span class="dim">›</span></button>`).reverse().join("")); },
   people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
   player(x){ const p=S.players.find(q=>q.id===x.id); x.name??=p?.name??"";
-    return shHead(p?"Edit player":"Add a player")+`<input class="txt" style="margin-top:12px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p><button class="btn pri" data-a="savep">${p?"Save":"Add player"}</button>${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
+    return shHead(p?"Edit player":"Add a player")+`<input class="txt" style="margin-top:12px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p><button class="btn pri" data-a="savep">${p?"Save":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
   join(x){ const g=G(),st=replay(g),rest=S.players.filter(p=>!g.players.some(q=>q.id===p.id)),sh=g.mode==="shared"; x.name??=""; x.ph??=sh?g.rounds.length+1:1; x.pts??=0;
     if(g.players.length>=MAXP) return shHead("Add a player")+`<p class="dim">This game already has ${MAXP} players.</p>`;
     return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<input class="txt" style="margin-top:14px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}">
@@ -424,6 +424,7 @@ const SH={
 };
 const ask=o=>openSheet("ask",o);
 const nameErr=(n,id)=>!n?"Enter a name":S.players.some(p=>p.id!==id&&p.name.toLowerCase()===n.toLowerCase())?"That name is already used":"";
+const playing=()=>{const s=U.setup?.sel||[];return s.length?`${plural(s.length,"player")} chosen: ${esc(names(s.map(id=>S.players.find(p=>p.id===id).name)))}`:"";};
 function newPlayer(name){ const p={id:uid(),name,pl:free(S.players.map(q=>q.pl),S.players.length%8)}; S.players.push(p); return p; }
 
 // ───────── Actions ─────────
@@ -472,7 +473,10 @@ const A={
   editp(v){ openSheet("player",{id:v}); },
   savep(){ const x=U.sheet,n=x.name.trim(); if(x.err=nameErr(n,x.id)) return drawSheet();
     if(x.id){ S.players.find(q=>q.id===x.id).name=n; S.games.forEach(g=>g.players.forEach(q=>{ if(q.id===x.id) q.name=n; })); }
-    else { const p=newPlayer(n),u=U.setup; if(u&&u.sel.length<MAXP){ u.sel.push(p.id); u.first??=p.id; } }
+    else { // The pop-up stays open for the next name. Only its text changes, so the iPhone keyboard stays up too
+      const p=newPlayer(n),u=U.setup,full=u.sel.length>=MAXP; if(!full){ u.sel.push(p.id); u.first??=p.id; }
+      save(); x.name=x.err=""; $("#app").innerHTML=setup(); $("#padded").innerHTML=(full?`${esc(n)} is saved, but this game already has ${MAXP} players.<br>`:"")+playing();
+      const f=$("#pname"); f.value=""; f.placeholder="Next name"; $("#sheet [role=alert]").textContent=""; f.focus(); return; }
     save(); closeSheet(); if(U.view==="result") makePoster(); },
   delp(){ const id=U.sheet.id; ask({title:"Remove this player?",text:"Past games keep their name and scores.",yes:"Remove",bad:true,fn(){ S.players=S.players.filter(p=>p.id!==id); const u=U.setup; if(u){ u.sel=u.sel.filter(x=>x!==id); if(u.first===id) u.first=u.sel[0]??null; } redraw(); }}); },
   jname(v){ U.sheet.name=S.players.find(p=>p.id===v).name; U.sheet.err=""; drawSheet(); },
