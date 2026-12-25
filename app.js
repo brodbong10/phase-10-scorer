@@ -250,8 +250,8 @@ const ago=t=>{ const d=daysAgo(t); return d<1?"today":d===1?"yesterday":d<31?d+"
 // Funny titles: all the ones that are true for this player. K = King, Queen or Boss, picked by the user (never guessed from a name)
 const CROWN={k:"King",q:"Queen","":"Boss"};
 function fame(x,l){ const K=CROWN[x.p.t||""],top=k=>x[k]>0&&l.every(y=>y===x||y[k]<x[k]),away=x.last?daysAgo(x.last):0,o=[],add=(...a)=>o.push(...a);
-  if(!x.n) return x.live?[["Noob on Trial","In their first game right now. No pressure."],["Noob in Training","First game ever. Be nice. Or don't."],["Fresh Noob","Playing game number one as we speak."]]
-    :[["Mystery Noob","Hasn't played yet. Suspiciously confident."],["Undefeated Noob","Zero games, zero losses. Perfect record."],["Noob in Waiting","Still reading the rules. Probably."],[K+" of Nothing Yet","The throne is ready. The player isn't."],["Shy Noob","On the list, never at the table."],["Future Legend","No proof yet. Just a feeling."]];
+  // New players are all just "Newbie" until their first game is finished
+  if(!x.n) return [["Newbie",x.live?"In their first game right now.":"Hasn't played yet."]];
   if(x.champ) return [[K+" of the Table","Won the last game. Won't stop mentioning it."],[K+" of Bragging","Won the last game. We've all heard."],[K+" of the Cards","Won the last game. Please bow."]];
   if(away>30) return [[K+" of Excuses",`Not seen for ${away} days. Send snacks.`],[K+" of Ghosting",`Vanished ${away} days ago. Read, no reply.`],[K+" of Maybe Next Week",`It has been ${away} days.`]];
   if(x.n===1) return x.w?[["Lucky Noob","One game, one win. Retire now."],["Suspicious Noob","Won their first game. Check the sleeves."]]
