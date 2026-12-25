@@ -509,6 +509,7 @@ async function giveFile(blob,name,title){
 // ───────── Pop-up sheets ─────────
 const shHead=(t,sub="")=>`<div class="row"><h2>${t}</h2><button class="ib" data-a="close" aria-label="Close">${X_}</button></div>${sub?`<p class="dim sm">${sub}</p>`:""}`;
 const li=(a,v,t,cls="")=>`<button class="${cls}" style="font-weight:600" data-a="${a}" data-v="${v}">${t}</button>`, rows=h=>`<div class="rows">${h}</div>`;
+const sheetFace=x=>{ const p=S.players.find(q=>x.id?q.id===x.id:key(q.name)===key(x.name||"")),u=x.photo||p?.photo; return u?face({photo:u}):`<span class="face">${CAM}</span>`; };
 const SH={
   help(){ return shHead("Phases")+rows(G().phases.map((p,i)=>`<div style="min-height:44px;padding:8px 0"><b style="width:24px">${i+1}</b>${esc(p)}</div>`).join(""))+`<h2 style="margin:26px 0 4px">Card points</h2>`+rows(POINTS.map(p=>`<div style="min-height:44px;padding:8px 0"><span class="grow">${p[0]}</span><b>${p[1]}</b></div>`).join(""))+`<h2 style="margin:26px 0 4px">AW, the house rule</h2><p class="dim">Someone discards a card you need? Shout "AW" before the next player draws. You take that card plus 2 extra cards from the draw pile. Each player has 2 AWs per round, and the turn order stays the same.</p>`; },
   opts(){ const g=G(); return shHead("Game options")+rows(li("sheet","help","Phases and card points")+li("sheet","join","Add a player")+(g.rounds.length?li("undo","",`Undo round ${g.rounds.length}`)+li("sheet","rounds","Correct a round"):"")+li("pause","",g.paused?"Continue the timer":"Pause the timer")+li("sheet","dealer",g.track?"Change the dealer":"Track the dealer")+li("sheet","people","Rename players")+(g.rounds.length?li("sheet","endq","End game now"):"")+li("sheet","delq","Delete this game","bad")); },
@@ -517,10 +518,10 @@ const SH={
   rounds(){ const g=G(),st=replay(g); return shHead("Correct a round","Tap a round to correct it. Other rounds stay as they are.")+rows(g.rounds.map((r,k)=>`<button data-a="fix" data-v="${k}"><span class="grow"><b>Round ${k+1}</b>${rline(g,st,k)}</span><span class="dim">›</span></button>`).reverse().join("")); },
   people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
   player(x){ const p=S.players.find(q=>q.id===x.id); x.name??=p?.name??""; if(p) x.ti??=p.t||"";
-    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<input class="txt" style="margin-top:12px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(joinT(h))}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">King or Queen? For the funny titles</p><div class="chips" style="margin-bottom:20px">${Object.entries({k:"King",q:"Queen","":"Neither"}).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
+    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<div class="who" style="margin-top:12px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"></div><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(joinT(h))}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">King or Queen? For the funny titles</p><div class="chips" style="margin-bottom:20px">${Object.entries({k:"King",q:"Queen","":"Neither"}).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
   join(x){ const g=G(),st=replay(g),rest=saved(g.players.map(q=>q.id)),sh=g.mode==="shared"; x.name??=""; x.ph??=sh?g.rounds.length+1:1; x.pts??=0;
     if(g.players.length>=MAXP) return shHead("Add a player")+`<p class="dim">This game already has ${MAXP} players.</p>`;
-    return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<input class="txt" style="margin-top:14px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}">
+    return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<div class="who" style="margin-top:14px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"></div>
     <div style="height:10px"></div>${nameChips(rest,"jname",x.name)}<p class="bad sm" style="padding-top:4px" role="alert">${x.err||""}</p>
     <div class="row" style="align-items:flex-start"><div class="grow"><span class="lab">${sh?"Phase":"Starts on phase"}</span>${sh?`<b>${x.ph}, same as everyone</b>`:`<div class="step"><button data-a="jph" data-v="-1" aria-label="Phase down">−</button><input value="${x.ph}" readonly tabindex="-1" aria-label="Starting phase"><button data-a="jph" data-v="1" aria-label="Phase up">+</button></div>`}</div><div class="grow"><span class="lab">Starts with points</span><div class="step"><button data-a="jpt" data-v="-5" aria-label="Minus 5 points">−</button><input id="jpts" inputmode="numeric" maxlength="4" value="${x.pts}" aria-label="Starting points"><button data-a="jpt" data-v="5" aria-label="Plus 5 points">+</button></div></div></div>
     ${g.rounds.length?`<div class="chips" style="margin:12px 0 20px"><button data-a="jlast" aria-pressed="false">Same as last place: Phase ${Math.min(10,st.ph[ranks(st).order.at(-1)]+1)}, ${st.tot[ranks(st).order.at(-1)]} points</button></div>`:`<div style="height:20px"></div>`}<button class="btn pri" data-a="joinok">Join the game</button>`; },
@@ -537,7 +538,7 @@ const NOTL=/[^\p{L}\p{M} ]/gu, LETTERS="Only letters, please";
 const key=s=>s.normalize("NFKD").replace(/[\u0300-\u036f\u200b-\u200d\ufeff]/g,"").replace(/\s+/g,"").toLowerCase(), tidy=s=>s.replace(/\s+/g," ").trim();
 const nameErr=(n,id)=>{ if(!key(n)) return "Enter a name"; if(n.search(NOTL)>=0&&!S.players.some(p=>p.id===id&&p.name===n)) return LETTERS; const p=S.players.find(p=>p.id!==id&&key(p.name)===key(n)); return p?`${esc(p.name)} is already ${!id&&U.view==="setup"?"in this game":"on the list"}`:""; };
 const playing=()=>{if(U.view!=="setup") return S.players.length?`${plural(S.players.length,"name")} saved`:""; const s=U.setup.sel;return s.length?`${plural(s.length,"player")} chosen: ${esc(names(s.map(id=>S.players.find(p=>p.id===id).name)))}`:"";};
-function nextName(msg,typed){ U.sheet.err=""; $("#sheet [role=alert]").textContent=""; $("#padded").innerHTML=msg; if(typed){ const f=$("#pname"); U.sheet.name=f.value=""; f.placeholder="Next name"; f.focus(); } }
+function nextName(msg,typed){ U.sheet.err=""; if(typed){ U.sheet.photo=null; U.sheet.name=""; $("#sface").innerHTML=sheetFace(U.sheet); } $("#sheet [role=alert]").textContent=""; $("#padded").innerHTML=msg; if(typed){ const f=$("#pname"); U.sheet.name=f.value=""; f.placeholder="Next name"; f.focus(); } }
 function newPlayer(name){ const p={id:uid(),name,pl:free(S.players.map(q=>q.pl),S.players.length%8)}; S.players.push(p); return p; }
 
 // ───────── Actions ─────────
@@ -592,11 +593,11 @@ const A={
   bin(v){ U.bin=U.bin===v?null:v; render(); },
   editp(v){ openSheet("player",{id:v}); },
   savep(){ const x=U.sheet,n=tidy(x.name),st=U.view==="setup",old=!x.id&&st&&S.players.find(p=>key(p.name)===key(n));
-    if(old&&!U.setup.sel.includes(old.id)) return A.addp(old.id,true);   // typed a name that is already saved: just add that player
+    if(old&&!U.setup.sel.includes(old.id)){ if(x.photo) givePhoto(old,x.photo); return A.addp(old.id,true); }   // typed a name that is already saved: just add that player
     if(x.err=nameErr(n,x.id)) return drawSheet();
-    if(x.id){ const me=S.players.find(q=>q.id===x.id); me.name=n; if(x.ti) me.t=x.ti; else delete me.t; S.games.forEach(g=>g.players.forEach(q=>{ if(q.id===x.id) q.name=n; })); }
+    if(x.id){ const me=S.players.find(q=>q.id===x.id); me.name=n; if(x.ti) me.t=x.ti; else delete me.t; if(x.photo) givePhoto(me,x.photo); S.games.forEach(g=>g.players.forEach(q=>{ if(q.id===x.id) q.name=n; })); }
     else { // The pop-up stays open for the next name. Only its text changes, so the iPhone keyboard stays up too
-      const p=newPlayer(n); if(st) return A.addp(p.id,true); save(); $("#app").innerHTML=players(); nextName(playing(),true); return; }
+      const p=newPlayer(n); if(x.photo) givePhoto(p,x.photo); if(st) return A.addp(p.id,true); save(); $("#app").innerHTML=players(); nextName(playing(),true); return; }
     save(); closeSheet(); if(U.view==="result") makePoster(); },
   // A locked game has no delete button anywhere, and is refused here too
   lock(v){ const g=S.games.find(x=>x.id===v); if(g.lock) delete g.lock; else g.lock=true; if(U.sheet) closeSheet(); redraw(); toast(g.lock?"Locked. It can't be deleted":"Unlocked"); },
@@ -613,10 +614,9 @@ const A={
   async sendt(){ try{ await navigator.share({text:$("#gtext").value}); }catch(e){ if(e.name!=="AbortError") toast("Sharing didn't work. Copy it instead"); } },
   // Player photos: the phone offers the camera or the photo library. Kept small, on this device and in backups, never in shared game text
   photo(v){ S.players.find(p=>p.id===v).photo?openSheet("photo",{id:v}):A.newphoto(v); },
-  newphoto(v){ $("#pick")?.remove(); const f=document.createElement("input"); f.type="file"; f.accept="image/*"; f.id="pick"; f.hidden=true; document.body.append(f);
-    f.onchange=async()=>{ const file=f.files[0]; f.remove(); if(!file) return; let d; try{ d=await square(file); }catch(e){ return toast("That picture can't be used. Try another one"); }
-      const p=S.players.find(q=>q.id===v); if(!p) return; const old=p.photo; p.photo=d; try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){ if(old) p.photo=old; else delete p.photo; return toast("No space left for more photos on this device"); }
-      if(U.sheet) closeSheet(); if(U.view==="players"||U.view==="game") render(); toast("Photo saved"); }; f.click(); },
+  newphoto(v){ pickPhoto(d=>{ const p=S.players.find(q=>q.id===v); if(!p||!givePhoto(p,d)) return; if(U.sheet) closeSheet(); if(U.view==="players"||U.view==="game") render(); toast("Photo saved"); }); },
+  // The circle beside the name box (add, edit, join): the photo waits in the pop-up until the name is saved
+  sheetphoto(){ const x=U.sheet; pickPhoto(d=>{ if(U.sheet!==x) return; x.photo=d; $("#sface").innerHTML=sheetFace(x); $("#pname").focus({preventScroll:true}); }); },
   nophoto(v){ const p=S.players.find(q=>q.id===v); ask({title:"Remove this photo?",text:`${esc(p.name)} stays in your list, only the photo goes.`,yes:"Remove the photo",bad:true,no:"Keep it",fn(){ delete p.photo; redraw(); toast("Photo removed"); }}); },
   crown(v){ U.sheet.ti=v; drawSheet(); },
   // Put a saved player in this game
@@ -628,7 +628,7 @@ const A={
   jlast(){ const st=replay(G()),i=ranks(st).order.at(-1),x=U.sheet; if(G().mode!=="shared") x.ph=Math.min(10,st.ph[i]+1); x.pts=st.tot[i]; drawSheet(); },
   joinok(){ const g=G(),x=U.sheet,n=tidy(x.name); let p=S.players.find(q=>key(q.name)===key(n));
     x.err=!key(n)?"Enter a name":!p&&n.search(NOTL)>=0?LETTERS:p&&g.players.some(q=>q.id===p.id)?`${esc(p.name)} is already playing`:x.pts%5?"Points must end in 0 or 5":""; if(x.err) return drawSheet();
-    p??=newPlayer(n); g.players.push({id:p.id,name:p.name,pl:free(g.players.map(q=>q.pl),p.pl),join:{k:g.rounds.length,t:Date.now(),ph:x.ph,pts:x.pts}}); g.rounds.forEach(r=>r.push(null)); g.draft.push(blank());
+    p??=newPlayer(n); if(x.photo) givePhoto(p,x.photo); g.players.push({id:p.id,name:p.name,pl:free(g.players.map(q=>q.pl),p.pl),join:{k:g.rounds.length,t:Date.now(),ph:x.ph,pts:x.pts}}); g.rounds.forEach(r=>r.push(null)); g.draft.push(blank());
     save(); closeSheet(); toast(`${p.name} joined in round ${g.rounds.length+1}`); },
   share(){ if(!poster||poster.id!==U.gid) return toast("Making the picture, tap again in a second"); giveFile(poster.b,`Phase 10 ${new Date(G().start).toISOString().slice(0,10)}.png`,"Phase 10 result"); },
   async backup(){ if(await giveFile(new Blob([JSON.stringify(S)],{type:"application/json"}),`phase-10-scorer-${new Date().toISOString().slice(0,10)}.json`,"Phase 10 Scorer backup")) toast("Backup ready"); },
@@ -639,6 +639,11 @@ function saveRound(){
   const g=G(); if(g.paused) runClock(g); g.rounds.push(g.draft); g.rt.push(elapsed(g)); g.draft=newLine(g); const over=finished(g); if(over) stopClock(g); save(); go(over?"result":"game");
   toast(over?"Game over":`Round ${g.rounds.length} saved`,"Undo",()=>{ if(S.games.includes(g)){ U.gid=g.id; A.undo(); } });
 }
+// Ask the phone for a picture (camera or library), then hand it over as a small square
+function pickPhoto(fn){ $("#pick")?.remove(); const f=document.createElement("input"); f.type="file"; f.accept="image/*"; f.id="pick"; f.hidden=true; document.body.append(f);
+  f.onchange=async()=>{ const file=f.files[0]; f.remove(); if(!file) return; let d; try{ d=await square(file); }catch(e){ return toast("That picture can't be used. Try another one"); } fn(d); }; f.click(); }
+// Puts a photo on a player, unless this device has no room for it
+function givePhoto(p,d){ const old=p.photo; p.photo=d; try{ localStorage.setItem(KEY,JSON.stringify(S)); return true; }catch(e){ if(old) p.photo=old; else delete p.photo; toast("No space left for more photos on this device"); return false; } }
 // The middle of a picture as a small square JPEG (about 15 KB), turned the right way up
 async function square(file){ const u=URL.createObjectURL(file); try{ const im=new Image(); im.src=u; await im.decode(); const w=im.naturalWidth,h=im.naturalHeight,s=Math.min(w,h),c=document.createElement("canvas"); if(!s) throw 0; c.width=c.height=240; const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,240,240); x.imageSmoothingQuality="high"; x.drawImage(im,(w-s)/2,(h-s)/2,s,s,0,0,240,240); return c.toDataURL("image/jpeg",.82); }finally{ URL.revokeObjectURL(u); } }
 // ───────── Games as text, to share and to add ─────────
