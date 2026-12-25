@@ -203,7 +203,7 @@ function standRows(g,fun,rv){
 // Every finished game, newest first, under a month heading: the day, start and end time, length, rounds, mode and
 // winning score. Games deleted from the home screen stay here (only "Delete forever" removes them).
 function history(){
-  const a=done(); const add=`<button class="btn" style="margin-top:22px" data-a="sheet" data-v="past">Add a past game</button>`; if(!a.length) return `<h1>History</h1><p class="dim">Finished games will appear here.</p>${add}${tabs()}`;
+  const a=done(); const add=`<button class="btn" style="margin-top:22px" data-a="sheet" data-v="past">Add games from text</button>`; if(!a.length) return `<h1>History</h1><p class="dim">Finished games will appear here.</p>${add}${tabs()}`;
   let out="",mo="";
   a.forEach(g=>{ const m=day(g.start,{month:"long",year:"numeric"}),st=replay(g),w=winners(g),end=g.endAt||g.start+g.off+elapsed(g);
     if(m!==mo){ out+=`${mo?"</div>":""}<h2 class="mo">${m}</h2><div class="rows">`; mo=m; }
@@ -211,7 +211,7 @@ function history(){
       <span class="dim sm" style="display:block">${day(g.start,{weekday:"short",day:"numeric",month:"short"})}${g.nt?"":`, ${clockAt(g.start)} to ${clockAt(end)}, ${hms(elapsed(g))}`}</span>
       <span class="dim sm" style="display:block">${MODES[g.mode][0]}, ${plural(g.rounds.length,"round")}, winning score ${st.tot[w[0]]}</span>
       <span class="dim sm cut" style="display:block">${esc(g.players.map(p=>p.name).join(", "))}</span></button><button class="ib lk" data-a="lock" data-v="${g.id}" aria-pressed="${!!g.lock}" aria-label="${g.lock?"Locked. Unlock this game":"Lock this game"}">${g.lock?LOCKED:UNLOCKED}</button>${g.lock?"":`<button class="ib bad" data-a="delg" data-v="${g.id}" aria-label="Delete this game">${TRASH}</button>`}</div>`; });
-  return `<h1>History</h1><p class="dim sm">${plural(a.length,"finished game")}. Tap one to see every round. A locked game can't be deleted.</p>${out}</div>${add}${tabs()}`;
+  return `<h1>History</h1><p class="dim sm">${plural(a.length,"finished game")}. Tap one to see every round. A locked game can't be deleted.</p>${out}</div>${add}<button class="btn" data-a="astext" data-v="all">Share all games as text</button>${tabs()}`;
 }
 // Stats over every finished game (deleted-from-home games included), with date and mode filters. One card a player:
 // wins, win rate, average score, average phases, best (lowest) score, games, and a phase breakdown:
@@ -473,7 +473,7 @@ const li=(a,v,t,cls="")=>`<button class="${cls}" style="font-weight:600" data-a=
 const SH={
   help(){ return shHead("Phases")+rows(G().phases.map((p,i)=>`<div style="min-height:44px;padding:8px 0"><b style="width:24px">${i+1}</b>${esc(p)}</div>`).join(""))+`<h2 style="margin:26px 0 4px">Card points</h2>`+rows(POINTS.map(p=>`<div style="min-height:44px;padding:8px 0"><span class="grow">${p[0]}</span><b>${p[1]}</b></div>`).join(""))+`<h2 style="margin:26px 0 4px">AW, the house rule</h2><p class="dim">Someone discards a card you need? Shout "AW" before the next player draws. You take that card plus 2 extra cards from the draw pile. Each player has 2 AWs per round, and the turn order stays the same.</p>`; },
   opts(){ const g=G(); return shHead("Game options")+rows(li("sheet","help","Phases and card points")+li("sheet","join","Add a player")+(g.rounds.length?li("undo","",`Undo round ${g.rounds.length}`)+li("sheet","rounds","Correct a round"):"")+li("pause","",g.paused?"Continue the timer":"Pause the timer")+li("sheet","dealer",g.track?"Change the dealer":"Track the dealer")+li("sheet","people","Rename players")+(g.rounds.length?li("sheet","endq","End game now"):"")+li("sheet","delq","Delete this game","bad")); },
-  ropts(){ const g=G(); return shHead("Game options")+rows((g.rounds.length?li("sheet","rounds","Fix a score"):"")+(g.ended?li("reopen","","Keep playing this game"):"")+li("lock",g.id,g.lock?"Unlock this game":"Lock this game, so it can't be deleted")+(g.hidden?li("unhide","","Show it on the home screen again"):g.lock?"":li("sheet","delq","Take it off the home screen"))+(g.lock?"":li("delg",g.id,"Delete this game","bad"))); },
+  ropts(){ const g=G(); return shHead("Game options")+rows((g.rounds.length?li("sheet","rounds","Fix a score"):"")+(g.ended?li("reopen","","Keep playing this game"):"")+li("astext",g.id,"Share this game as text")+li("lock",g.id,g.lock?"Unlock this game":"Lock this game, so it can't be deleted")+(g.hidden?li("unhide","","Show it on the home screen again"):g.lock?"":li("sheet","delq","Take it off the home screen"))+(g.lock?"":li("delg",g.id,"Delete this game","bad"))); },
   dealer(){ const g=G(),D=dealer(g); return shHead("Who deals this round?","After this, whoever scores the most points in a round deals the next one.")+rows(g.players.map((p,i)=>g.draft[i]?li("deal",i,`<span class="grow">${esc(p.name)}</span>${g.track&&D===i?`<span class="tag">Dealer</span>`:""}`):"").join("")+(g.track?li("deal",-1,"Don't track the dealer"):"")); },
   rounds(){ const g=G(),st=replay(g); return shHead("Correct a round","Tap a round to correct it. Other rounds stay as they are.")+rows(g.rounds.map((r,k)=>`<button data-a="fix" data-v="${k}"><span class="grow"><b>Round ${k+1}</b>${rline(g,st,k)}</span><span class="dim">›</span></button>`).reverse().join("")); },
   people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
@@ -485,7 +485,8 @@ const SH={
     <div style="height:10px"></div>${nameChips(rest,"jname",x.name)}<p class="bad sm" style="padding-top:4px" role="alert">${x.err||""}</p>
     <div class="row" style="align-items:flex-start"><div class="grow"><span class="lab">${sh?"Phase":"Starts on phase"}</span>${sh?`<b>${x.ph}, same as everyone</b>`:`<div class="step"><button data-a="jph" data-v="-1" aria-label="Phase down">−</button><input value="${x.ph}" readonly tabindex="-1" aria-label="Starting phase"><button data-a="jph" data-v="1" aria-label="Phase up">+</button></div>`}</div><div class="grow"><span class="lab">Starts with points</span><div class="step"><button data-a="jpt" data-v="-5" aria-label="Minus 5 points">−</button><input id="jpts" inputmode="numeric" maxlength="4" value="${x.pts}" aria-label="Starting points"><button data-a="jpt" data-v="5" aria-label="Plus 5 points">+</button></div></div></div>
     ${g.rounds.length?`<div class="chips" style="margin:12px 0 20px"><button data-a="jlast" aria-pressed="false">Same as last place: Phase ${Math.min(10,st.ph[ranks(st).order.at(-1)]+1)}, ${st.tot[ranks(st).order.at(-1)]} points</button></div>`:`<div style="height:20px"></div>`}<button class="btn pri" data-a="joinok">Join the game</button>`; },
-  past(){ return shHead("Add a past game","Paste the text of the game here. You see the details before anything is saved.")+`<textarea class="txt" id="pgame" rows="5" style="margin-top:12px;resize:none" aria-label="Text of the game" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert"></p><button class="btn pri" data-a="pastok">Check the game</button>`; },
+  past(){ return shHead("Add games from text","Paste the text of one game, or of many. You see the details before anything is saved.")+`<textarea class="txt" id="pgame" rows="5" style="margin-top:12px;resize:none" aria-label="Text of the games" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert"></p><button class="btn pri" data-a="pastok">Check the text</button>`; },
+  astext(x){ return shHead(x.v==="all"?"All games as text":"This game as text","Send it to a friend. In their app: History, then Add games from text. Names and ranking come along.")+`<textarea class="txt" id="gtext" rows="6" readonly style="margin:12px 0 16px;resize:none;font-size:16px" aria-label="Game text">${esc(textOf(x.v))}</textarea><button class="btn pri" data-a="copyt">Copy</button>${navigator.share?`<button class="btn" data-a="sendt">Share</button>`:""}`; },
   menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">Games are kept only on this device. A backup is a file you can store or move to another phone.</p>`; },
   ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p><button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
 };
@@ -559,9 +560,14 @@ const A={
   delg(v){ const g=S.games.find(x=>x.id===v),no="Keep the game"; if(g.lock) return toast("This game is locked. Unlock it first");
     ask({title:"Delete this game?",text:`${esc(names(winners(g).map(i=>g.players[i].name)))} won on ${longDay(g.start)}. It leaves history and stats, and the ranking changes.`,yes:"Delete game",bad:true,no,fn(){
       ask({title:"Are you really sure?",text:"All its rounds are removed forever. This can't be undone.",yes:"Yes, delete it",bad:true,no,fn(){ if(g.lock) return; S.games=S.games.filter(x=>x!==g); save(); if(U.view==="history") render(); else go("history",{gid:null}); toast("Game deleted"); }}); }}); },
-  pastok(){ let r; try{ r=readGame($("#pgame").value); }catch(e){ $("#sheet [role=alert]").textContent=e.message; return; }
-    const w=winners(r),st=replay(r); ask({title:"Add this game?",text:`${day(r.start,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}, ${plural(r.rounds.length,"round")}.<br>${r.players.map((p,i)=>`${esc(p.name)} ${st.tot[i]}`).join(", ")}.<br>${esc(names(w.map(i=>r.players[i].name)))} ${w.length>1?"tied":"won"}.`,yes:"Add to history",fn(){
-      r.players.forEach(q=>{ const p=S.players.find(x=>key(x.name)===key(q.name))||newPlayer(q.name); q.id=p.id; q.name=p.name; }); S.games.push(r); save(); go("history",{gid:null}); toast("Game added"); }}); },
+  pastok(){ let r; try{ r=readGames($("#pgame").value); }catch(e){ $("#sheet [role=alert]").textContent=e.message; return; }
+    const g=r.n[0],w=winners(g),st=replay(g),many=r.n.length>1,nn=[...new Map(r.n.flatMap(x=>x.players).filter(p=>!S.players.some(q=>key(q.name)===key(p.name))).map(p=>[key(p.name),p.name])).values()],dd=r.n.map(x=>x.start).sort((a,b)=>a-b);
+    const what=many?`${plural(r.n.length,"game")}, from ${longDay(dd[0])} to ${longDay(dd.at(-1))}.`:`${day(g.start,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}, ${plural(g.rounds.length,"round")}.<br>${g.players.map((p,i)=>`${esc(p.name)} ${st.tot[i]}`).join(", ")}.<br>${esc(names(w.map(i=>g.players[i].name)))} ${w.length>1?"tied":"won"}.`;
+    ask({title:many?"Add these games?":"Add this game?",text:`${what}${r.old?`<br>${plural(r.old,"other game")} ${r.old>1?"are":"is"} already saved.`:""}${nn.length?`<br>New ${nn.length>1?"names":"name"}: ${esc(names(nn))}.`:""}<br>The ranking updates by itself.`,yes:"Add to history",fn(){
+      r.n.forEach(x=>{ x.players.forEach(q=>{ const p=S.players.find(y=>key(y.name)===key(q.name))||newPlayer(q.name); q.id=p.id; q.name=p.name; if(q.t&&!p.t) p.t=q.t; delete q.t; }); S.games.push(x); }); save(); go("history",{gid:null}); toast(many?`${r.n.length} games added`:"Game added"); }}); },
+  astext(v){ openSheet("astext",{v}); },
+  async copyt(){ const t=$("#gtext"); let ok=false; try{ await navigator.clipboard.writeText(t.value); ok=true; }catch(e){ t.focus(); t.select(); try{ ok=document.execCommand("copy"); }catch(_){} } closeSheet(); toast(ok?"Copied. Paste it anywhere":"Couldn't copy. Hold the text and copy it"); },
+  async sendt(){ try{ await navigator.share({text:$("#gtext").value}); }catch(e){ if(e.name!=="AbortError") toast("Sharing didn't work. Copy it instead"); } },
   crown(v){ U.sheet.ti=v; drawSheet(); },
   // Put a saved player in this game
   addp(id,typed){ const u=U.setup,full=u.sel.length>=MAXP; if(!full){ u.sel.push(id); if(!u.show.includes(id)) u.show.push(id); u.first??=id; }
@@ -583,18 +589,33 @@ function saveRound(){
   const g=G(); if(g.paused) runClock(g); g.rounds.push(g.draft); g.rt.push(elapsed(g)); g.draft=newLine(g); const over=finished(g); if(over) stopClock(g); save(); go(over?"result":"game");
   toast(over?"Game over":`Round ${g.rounds.length} saved`,"Undo",()=>{ if(S.games.includes(g)){ U.gid=g.id; A.undo(); } });
 }
-// A past game as text: P10|2026-01-31|Name, Name|45x 0 20v|... = date, names, then one part a round. v = phase made, x = not made, 0 always makes it
+// ───────── Games as text, to share and to add ─────────
+// P10|2026-01-31|Name, Name|45x 0 20v|... = date, names, then one part a round. v = phase made, x = not made (0 always makes it),
+// a1 to a3 behind it = AWs used, - = had not joined yet. Extra parts, all optional: i:game id · t:start hhmm,total seconds,clock at the end of each round ·
+// m:shared · c:k, q or - for each player (King, Queen) · j:player/round joined after/phase/points/seconds
+function gameText(g){
+  const p2=x=>String(x).padStart(2,"0"),d=new Date(g.start),sec=x=>x==null?"-":Math.round(x/1000),J=g.players.map((p,i)=>p.join?`j:${i}/${p.join.k}/${p.join.ph}/${p.join.pts}/${Math.max(0,sec(p.join.t-g.start))}`:"").filter(Boolean),
+    c=g.players.map(p=>S.players.find(x=>x.id===p.id)?.t||"-");
+  return ["P10",`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`,g.players.map(p=>p.name).join(","),...g.rounds.map(r=>r.map(e=>e?e.pts+(e.done?"v":"x")+(e.aw?"a"+e.aw:""):"-").join(" ")),
+    "i:"+g.id,...(g.nt?[]:["t:"+[p2(d.getHours())+p2(d.getMinutes()),sec(elapsed(g)),...g.rounds.map((_,k)=>sec(g.rt[k]))].join(",")]),...(g.mode==="shared"?["m:shared"]:[]),...(c.some(x=>x!=="-")?["c:"+c.join("")]:[]),...J].join("|");
+}
+const textOf=v=>(v==="all"?done().reverse():S.games.filter(g=>g.id===v)).map(gameText).join("\n\n");
+const sig=x=>x.players.map(p=>key(p.name))+"|"+x.rounds.map(r=>r.map(e=>e?e.pts:"")).join("|"), haveGame=g=>S.games.some(x=>x.id===g.id||sig(x)===sig(g));
 function readGame(t){
-  const no=m=>{ throw new Error(m); },a=(t.match(/P10\s*\|[^]*/i)||no("That isn't the text of a game. It starts with P10"))[0].split("|").map(s=>s.trim()).filter(Boolean);
-  const d=(a[1]||"").match(/^(\d{4})-(\d\d)-(\d\d)$/)||no("The date is missing"),start=new Date(+d[1],d[2]-1,+d[3]).getTime(); if(!(start<=Date.now())) no("The date is in the future");
+  const no=m=>{ throw new Error(m); },all=t.split("|").map(s=>s.trim()).filter(Boolean),X=all.slice(3).filter(s=>/^[itmcj]:/.test(s)),a=[...all.slice(0,3),...all.slice(3).filter(s=>!X.includes(s))],x=k=>X.find(s=>s[0]===k)?.slice(2);
+  const d=(a[1]||"").match(/^(\d{4})-(\d\d)-(\d\d)$/)||no("The date is missing"),tm=x("t")?.match(/^([01]\d|2[0-3])([0-5]\d),(\d+)((?:,(?:\d+|-))*)$/),start=new Date(+d[1],d[2]-1,+d[3],tm?+tm[1]:0,tm?+tm[2]:0).getTime(); if(!(start<=Date.now())) no("The date is in the future");
   const N=(a[2]||"").split(",").map(tidy); if(N.length<2||N.length>MAXP) no(`A game needs 2 to ${MAXP} players`);
-  if(N.some(n=>!key(n)||n.length>14||n.search(NOTL)>=0)||new Set(N.map(key)).size<N.length) no("One of the names isn't right");
-  const rounds=a.slice(3).map((r,k)=>{ const e=r.split(/\s+/).map(s=>s.match(/^(\d{1,3})([vx]?)$/i)); if(e.length!==N.length||e.some(m=>!m||m[1]%5)) no(`Round ${k+1} isn't complete`); return e.map(m=>({pts:+m[1],done:+m[1]===0||/v/i.test(m[2]),auto:false,man:true,aw:0})); }); if(!rounds.length) no("There are no rounds in it");
-  const used=[],players=N.map(name=>{ const p=S.players.find(x=>key(x.name)===key(name)),pl=free(used,p?p.pl:used.length); used.push(pl); return {id:"",name:p?p.name:name,pl}; });
-  const g={id:uid(),start,endAt:start,ended:false,hidden:false,nt:true,paused:null,off:0,mode:"classic",phases:[...STD],players,track:true,first:0,ov:{},rounds,rt:rounds.map(()=>null),draft:players.map(()=>blank())}; if(replay(g).overAt==null) g.ended=true;
-  const sig=x=>x.players.map(p=>key(p.name))+"|"+x.rounds.map(r=>r.map(e=>e?e.pts:"")).join("|"); if(S.games.some(x=>sig(x)===sig(g))) no("This game is already saved");
+  if(N.some(n=>!key(n)||n.length>14||(n.search(NOTL)>=0&&!S.players.some(p=>p.name===n)))||new Set(N.map(key)).size<N.length) no("One of the names isn't right");
+  const join={}; X.filter(s=>s[0]==="j").forEach(s=>{ const m=s.match(/^j:(\d)\/(\d{1,3})\/(\d{1,2})\/(\d{1,4})\/(\d+)$/); if(m) join[m[1]]={k:+m[2],ph:Math.min(10,Math.max(1,+m[3])),pts:+m[4],t:start+m[5]*1000}; });
+  const rounds=a.slice(3).map((r,k)=>{ const bad=()=>no(`Round ${k+1} isn't complete`),e=r.split(/\s+/); if(e.length!==N.length) bad();
+    return e.map((s,i)=>{ if(s==="-") return join[i]&&join[i].k>k?null:bad(); const m=s.match(/^(\d{1,3})([vx]?)(?:a([1-3]))?$/i); if(!m||m[1]%5) bad(); return {pts:+m[1],done:+m[1]===0||/v/i.test(m[2]),auto:false,man:true,aw:+(m[3]||0)}; }); }); if(!rounds.length) no("There are no rounds in it");
+  const used=[],c=x("c")||"",players=N.map((name,i)=>{ const p=S.players.find(q=>key(q.name)===key(name)),pl=free(used,p?p.pl:used.length); used.push(pl); return {id:"",name:p?p.name:name,pl,...(/[kq]/.test(c[i]||"")?{t:c[i]}:{}),...(join[i]?{join:join[i]}:{})}; });
+  const rt=tm?tm[4].split(",").slice(1):[], g={id:(x("i")||"").replace(/[^\w-]/g,"").slice(0,40)||uid(),start,endAt:start+(tm?tm[3]*1000:0),ended:false,hidden:false,...(tm?{}:{nt:true}),paused:null,off:0,mode:x("m")==="shared"?"shared":"classic",phases:[...STD],players,track:true,first:0,ov:{},rounds,rt:rounds.map((_,k)=>rt[k]&&rt[k]!=="-"?rt[k]*1000:null),draft:players.map(()=>blank())}; if(replay(g).overAt==null) g.ended=true;
   return g;
 }
+// One game or many: every "P10|" starts a game
+function readGames(t){ const a=t.split(/(?=P10\s*\|)/i).filter(s=>/^P10\s*\|/i.test(s)); if(!a.length) throw new Error("That isn't the text of a game. It starts with P10");
+  const g=a.map((s,i)=>{ try{ return readGame(s); }catch(e){ throw new Error(a.length>1?`Game ${i+1}: ${e.message}`:e.message); } }),n=g.filter((x,i)=>!haveGame(x)&&g.findIndex(y=>y.id===x.id||sig(y)===sig(x))===i); if(!n.length) throw new Error(a.length>1?"These games are already saved":"This game is already saved"); return {n,old:g.length-n.length}; }
 function saveFix(){
   const g=G(),{k,draft:d}=U.edit,t={...g,rounds:g.rounds.map((r,i)=>i===k?d:r)},o=replay(t).overAt,cut=o!=null?g.rounds.length-o:0;
   const put=()=>{ const was=!!g.endAt; g.rounds=t.rounds; if(cut>0){ g.rounds=g.rounds.slice(0,o); g.rt=g.rt.slice(0,o); g.draft=newLine(g); }
