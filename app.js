@@ -399,9 +399,9 @@ function roundDetail(g,st,rm){
       return `<div><span class="grow"><b class="cut">${esc(g.players[i].name)}</b><span class="dim sm cut">${g.mode==="classic"&&st.hist[k].ph[i]===10?"Phase 10 already done, going for the win":`Phase ${on}${g.mode==="classic"?(made?", made it ✓":", missed"):""} · ${esc(g.phases[on-1])}`}</span>${awUsed(r[i])?`<span class="dim sm" style="display:block">Used ${plural(awUsed(r[i]),"AW")}</span>`:""}${LT[i]?`<span class="sm" style="display:block;margin-top:2px"><b>${esc(LT[i].t)}</b> <span class="dim">${esc(LT[i].c)}</span></span>`:""}</span><span style="text-align:right;white-space:nowrap"><b>+${r[i].pts}</b><br><span class="dim sm">${st.hist[k+1].tot[i]} total, ${nth(R.rank[i])}</span></span></div>`; }).join("")}</div></details>`; }).join("");
 }
 // Game awards, only when they really happened: Comeback (climbed 2+ places), Unstoppable (3+ phases made in a row,
-// Classic), Empty hand (went out 2+ times), Metronome (most even scorer, 3+ rounds)
+// Classic), Empty hand (went out 2+ times), Metronome (most even scorer, 3+ rounds). Everyone left without one gets a smaller award from their own game (XP in lines.js), so nobody goes home empty-handed
 function awards(g,st){
-  const n=g.players.length,R=g.rounds.length,F=ranks(st).rank,out=[]; if(R<2) return out;
+  const n=g.players.length,R=g.rounds.length,F=ranks(st).rank,out=[]; if(!R) return out;
   let cb=null,un=null,eh=null,me=null,bh=null,sk=null;
   g.players.forEach((p,i)=>{ const e=g.rounds.map(r=>r[i]),pts=e.filter(Boolean).map(x=>x.pts);
     let worst=0; for(let k=1;k<=R;k++) if(e[k-1]) worst=Math.max(worst,ranks(st.hist[k]).rank[i]);
@@ -419,7 +419,16 @@ function awards(g,st){
   if(eh) say(eh.i,[["Empty Hand","Went out {v} times. Cards fear them."],["Houdini","Vanished {v} times. Zero points left behind."],["Card Allergy","Got rid of everything {v} times."],["Gone Again","Out first {v} times. Bye."],["Clean Sweep","{v} empty hands. Very tidy."],...XA.eh],{v:eh.v});
   if(me&&n>1) say(me.i,[["Metronome","About {m} points every round. Tick tock."],["Captain Consistent","Around {m} a round. Like clockwork."],["Steady Hands","Always about {m}. Boring, but steady."],["Same Again","About {m} every single round. Copy, paste."],["Cruise Control","Locked in at about {m} a round."],...XA.me],{m:Math.round(me.m)});
   if(bh&&bh.v>=50) say(bh.i,[["Heaviest Hand","Held {v} points in one round. Arms of steel."],["Card Hoarder","{v} points in a single round. Kept them all."],["Ouch Award","One round, {v} points. We felt that."],["Pack Mule","Carried {v} points in one go."],...XA.bh],{v:bh.v});
-  if(sk&&sk.v>=3) say(sk.i,[["Long Stay","Stuck on phase {p} for {v} rounds. Moved in."],["Phase {p} Fan Club","{v} rounds there. President for life."],["Groundhog Day","Phase {p}, {v} rounds in a row."],["Parking Ticket","Parked on phase {p} for {v} rounds."],...XA.sk],{p:sk.p,v:sk.v});  return out;
+  if(sk&&sk.v>=3) say(sk.i,[["Long Stay","Stuck on phase {p} for {v} rounds. Moved in."],["Phase {p} Fan Club","{v} rounds there. President for life."],["Groundhog Day","Phase {p}, {v} rounds in a row."],["Parking Ticket","Parked on phase {p} for {v} rounds."],...XA.sk],{p:sk.p,v:sk.v});
+  const used=new Set(out.map(x=>x.t)),W=winners(g),most=Math.max(...st.tot);
+  g.players.forEach((p,i)=>{ if(out.some(x=>x.i===i)) return;
+    const e=g.rounds.map(r=>r[i]).filter(Boolean),pts=e.map(x=>x.pts),cnt=f=>pts.filter(f).length,V={t:st.tot[i],r:e.length,m:Math.max(0,...pts),f:cnt(x=>x===5),b:cnt(x=>x>=50),a:e.reduce((s,x)=>s+awUsed(x),0),g:st.tot[i]-st.tot[W[0]],h:st.ph[i]},z=cnt(x=>x===0),K=[];
+    if(W.includes(i)) K.push("win"); else { if(F[i]===Math.max(...F)&&n>2) K.push("last"); if(F[i]===2&&V.g>0) K.push("near"); }
+    if(V.a>1) K.push("aw"); if(V.f>1) K.push("five"); if(V.b>1) K.push("big"); if(z===1) K.push("once"); if(!z&&e.length>2) K.push("never"); if(V.t===most&&V.t>0) K.push("most");
+    // two out of three times something that really stood out, otherwise one that fits everybody
+    seed=(seed*1103515245+12345)>>>0; const own=K.flatMap(k=>XP[k]),all=(V.r>1?XP.any:XP.one),ok=l=>l.filter(x=>!used.has(x[0])),a=ok(own),c=ok(all),l=a.length&&((seed>>>9)%3||!c.length)?a:c.length?c:all;
+    say(i,l,V); used.add(out.at(-1).t); });
+  return out;
 }
 // The picture to share: the whole result page as one tall photo (drawn as SVG, saved as PNG)
 // The logo is painted on top of the share picture. Opened straight from a file, browsers block that, so it is left out there.
