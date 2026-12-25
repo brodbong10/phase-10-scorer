@@ -24,7 +24,8 @@ function clean(d){
   const str=(x,n)=>String(x??"").slice(0,n), int=(x,a,b)=>Math.min(b,Math.max(a,Math.round(Number(x))||0)), id=x=>str(x,40).replace(/[^\w-]/g,""), T=9e15;
   const pl=p=>({id:id(p.id),name:str(p.name,14)||"Player",pl:int(p.pl,0,7),...(p.t==="k"||p.t==="q"?{t:p.t}:{})});
   const en=e=>e?{pts:e.pts==null?null:int(e.pts,0,999),done:!!e.done||e.pts===0,auto:!!e.auto,man:!!e.man,aw:int(e.aw,0,3)}:blank();
-  return {v:2,players:d.players.map(pl),games:d.games.map(g=>{
+  const ph=x=>typeof x==="string"&&x.length<2e5&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x)?{photo:x}:{};   // only on the player, never copied into games
+  return {v:2,players:d.players.map(p=>({...pl(p),...ph(p.photo)})),games:d.games.map(g=>{
     const ps=g.players.map(p=>{const q=pl(p); if(p.join) q.join={k:int(p.join.k,0,999),t:int(p.join.t,0,T),ph:int(p.join.ph,1,10),pts:int(p.join.pts,0,9999)}; return q;}), n=ps.length;
     if(n<2||!Array.isArray(g.rounds)) throw new Error("damaged game");
     const line=(r,k)=>ps.map((p,i)=>p.join&&p.join.k>k?null:en(r?.[i])), ov={};
@@ -192,8 +193,19 @@ function home(){
   ${STORE_OK?"":`<p class="bad" style="margin-bottom:14px">This browser is blocking saved data, so games will be lost when you close it.</p>`}
   <button class="btn pri" data-a="new">New game</button>
   ${live().map(g=>`<button class="btn" data-a="resume" data-v="${g.id}">Continue round ${g.rounds.length+1}<span class="dim sm cut" style="font-weight:500">${esc(names(g.players.map(p=>p.name)))}</span></button>`).join("")}
-  ${last?`<div class="clip"><h2>Last game</h2>${standRows(last)}</div><div style="margin-top:18px"><button class="btn" data-a="open" data-v="${last.id}">See the results</button><button class="btn" data-a="again" data-v="${last.id}">Play again</button></div>`:""}${tabs()}`;
+  ${topThree()}${last?`<div style="margin-top:22px"><button class="btn" data-a="open" data-v="${last.id}">See the last game</button><button class="btn" data-a="again" data-v="${last.id}">Play again, same players</button></div>`:""}${tabs()}`;
 }
+// Home: the all-time top 3 on a gold, silver and bronze podium, with one true line about the fight for first place
+const CROWN='<svg class="crown" viewBox="0 0 24 16" width="34" height="23" aria-hidden="true"><path d="M2 15 1 3l6 5 5-7 5 7 6-5-1 12z" fill="#ffc62e"/></svg>';
+const face=(p,c="")=>p.photo?`<img class="face ${c}" src="${p.photo}" alt="">`:`<span class="face ${c}" aria-hidden="true">${esc([...p.name][0].toUpperCase())}</span>`;
+function topThree(){
+  const all=played(),l=all.filter(x=>x.n).sort((a,b)=>a.rk-b.rk||az(a.p,b.p)),t=l.slice(0,3); if(t.length<2) return "";
+  const T=titles(all),slot=(x,i)=>`<div class="pc${i?"":" win"}" style="--c:${["#e0a81c","#b4bccf","#c9824d"][i]};--d:${(2-i)*120}ms">${i?"":CROWN}${face(x.p)}<b class="cut">${esc(x.p.name)}</b><span class="ti">${T.get(x.p.id)[0]}</span><div class="pbk" style="height:${[118,86,66][i]}px"><span>${x.rk}</span><em>${plural(x.w,"win")}</em></div></div>`;
+  return `<h2 class="hofh">All-time top ${t.length}</h2><div class="pod hof">${(t[2]?[1,0,2]:[1,0]).map(i=>slot(t[i],i)).join("")}</div><p class="race">${race(l)}</p>`;
+}
+function race(l){ const [a,b]=l,A=esc(a.p.name),B=esc(b.p.name); if(a.rk===b.rk) return `${A} and ${B} share the top spot. Awkward.`;
+  const gs=done(); let n=0; for(const g of gs){ if(played(g).some(x=>x.p.id===a.p.id&&x.rk===1)) n++; else break; }
+  return `${n===gs.length?(n===1?`${A} is the first number 1 ever.`:`${A} has never left the top spot. ${n} games and counting.`):n===1?`${A} just stole the top spot.`:`${A} has been number 1 for ${n} games in a row.`} ${a.w>b.w?`${B} needs ${plural(a.w-b.w,"more win")} to catch up.`:`${B} has just as many wins. Watch out.`}`; }
 // End of the game: what it did to everyone's place in the Players ranking, and the title they carry now
 function reveal(g){ const now=played(g),T=titles(now),old=titles(played(g,true)); return g.players.map(p=>{ const x=now.find(y=>y.p.id===p.id); if(!x||!x.n) return null; const t=T.get(p.id)[0],was=old.get(p.id)[0];
   return {mv:x.mv,s:!x.on?`First time ranked, now Rank ${x.rk}`:x.mv>0?`Ranked up, now Rank ${x.rk}`:x.mv<0?`Ranked down, now Rank ${x.rk}`:`Still Rank ${x.rk}`,c:x.on?LEVEL.indexOf(cls(x))-LEVEL.indexOf(cls({n:x.on,w:x.ow})):0,k:CLASS[cls(x)][1],l:was===t?"Keeps the title":"New title",t,was:was===t?"":was}; }); }
@@ -293,11 +305,12 @@ const joined=t=>day(t,{day:"numeric",month:"short",...(new Date(t).getFullYear()
 const longDay=t=>day(t,{day:"numeric",month:"short",year:"numeric"});
 const SHARE=svg("M12 15V3.500M8 7l4-4 4 4M6 11.500V20h12v-8.500");
 const LOCKED=svg("M6 11h12v9H6zM8.5 11V8a3.500 3.500 0 0 1 7 0v3"), UNLOCKED=svg("M6 11h12v9H6zM8.5 11V7a3.500 3.500 0 0 1 6.800-1.200");
+const CAM=svg("M4 8h3.500L9 5.500h6L16.500 8H20v11H4zM12 16.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400z");
 const TRASH=svg("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5");
 // In each class: highest % of rounds won first, then the better rank, then A to Z
 function players(){ const rate=x=>x.rn?x.rw/x.rn:-1,l=played().sort((a,b)=>rate(b)-rate(a)||(a.rk||0)-(b.rk||0)||az(a.p,b.p)),T=titles(l);
   return `<h1>Players</h1><p class="dim sm" style="margin-bottom:6px">${l.length?"Swipe a name left to remove it, or tap or hold it.":"No names yet. Add your friends here, then just tap their names in a new game."}</p>
-  ${["pro","mid","noob","newbie"].map(k=>{ const v=l.filter(x=>cls(x)===k); return v.length?`<h2 class="cl ${k}">${CLASS[k][0]} <span>${v.length}</span></h2><p class="dim sm">${CLASS[k][2]}</p><div class="rows ppl">${v.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><span class="del bad" aria-hidden="true">${TRASH}</span><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><span class="nl"><b class="cut">${esc(x.p.name)}</b>${joinT(x)?`<small class="dim">joined ${joined(joinT(x))}</small>`:""}</span><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut" style="font-size:12px">${x.n?`${nth(x.rk)}${arrow(x.mv)}, won ${x.w} of ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:`<span class="dim cut" style="font-size:12px">not played yet</span>`}</span>${x.rn&&!o?`<span class="wr"><b>${Math.round(x.rw/x.rn*100)}%</b><span class="dim">rounds won</span><span class="dim">${x.rw} won, ${x.rn-x.rw} lost</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>`:""; }).join("")}
+  ${["pro","mid","noob","newbie"].map(k=>{ const v=l.filter(x=>cls(x)===k); return v.length?`<h2 class="cl ${k}">${CLASS[k][0]} <span>${v.length}</span></h2><p class="dim sm">${CLASS[k][2]}</p><div class="rows ppl">${v.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><span class="del bad" aria-hidden="true">${TRASH}</span><button class="cam" data-a="photo" data-v="${x.p.id}" aria-label="${x.p.photo?"Change the photo of":"Add a photo of"} ${esc(x.p.name)}">${x.p.photo?face(x.p):`<span class="face">${CAM}</span>`}</button><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><span class="nl"><b class="cut">${esc(x.p.name)}</b>${joinT(x)?`<small class="dim">joined ${joined(joinT(x))}</small>`:""}</span><b class="ti">${t}</b><span style="display:block">${c}</span><span class="dim cut" style="font-size:12px">${x.n?`${nth(x.rk)}${arrow(x.mv)}, won ${x.w} of ${plural(x.n,"game")}`:x.live?"playing now":"not played yet"}</span></span>${x.rn&&!o?`<span class="wr"><b>${Math.round(x.rw/x.rn*100)}%</b><span class="dim">rounds won</span><span class="dim">${x.rw} won, ${x.rn-x.rw} lost</span><span class="dim" style="font-size:12px">${x.live?"playing now":"played "+ago(x.last)}</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>`:""; }).join("")}
   <button class="btn" style="margin-top:18px" data-a="sheet" data-v="player">Add a name</button>${tabs()}`; }
 // Saved names that aren't in this game yet, as buttons to tap
 const nameChips=(l,act,on)=>l.length?`<div class="chips names">${l.map(p=>`<button data-a="${act}" data-v="${p.id}" aria-pressed="${on===p.name}">${esc(p.name)}</button>`).join("")}</div>`:"";
@@ -506,6 +519,7 @@ const SH={
     ${g.rounds.length?`<div class="chips" style="margin:12px 0 20px"><button data-a="jlast" aria-pressed="false">Same as last place: Phase ${Math.min(10,st.ph[ranks(st).order.at(-1)]+1)}, ${st.tot[ranks(st).order.at(-1)]} points</button></div>`:`<div style="height:20px"></div>`}<button class="btn pri" data-a="joinok">Join the game</button>`; },
   past(){ return shHead("Add games from text","Paste the text of one game, or of many. You see the details before anything is saved.")+`<textarea class="txt" id="pgame" rows="5" style="margin-top:12px;resize:none" aria-label="Text of the games" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert"></p><button class="btn pri" data-a="pastok">Check the text</button>`; },
   astext(x){ return shHead("This game as text","Send it to a friend. In their app: History, then Add games from text. Names and ranking come along.")+`<textarea class="txt" id="gtext" rows="6" readonly style="margin:12px 0 16px;resize:none;font-size:16px" aria-label="Game text">${esc(gameText(S.games.find(g=>g.id===x.v)))}</textarea><button class="btn pri" data-a="copyt">Copy</button>${navigator.share?`<button class="btn" data-a="sendt">Share</button>`:""}`; },
+  photo(x){ const p=S.players.find(q=>q.id===x.id); return shHead(esc(p.name))+`<img class="bigface" src="${p.photo}" alt="Photo of ${esc(p.name)}"><button class="btn pri" data-a="newphoto" data-v="${p.id}">Change the photo</button><button class="btn bad" data-a="nophoto" data-v="${p.id}">Remove the photo</button>`; },
   menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">Games are kept only on this device. A backup is a file you can store or move to another phone.</p>`; },
   ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p><button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
 };
@@ -587,6 +601,13 @@ const A={
   astext(v){ openSheet("astext",{v}); },
   async copyt(){ const t=$("#gtext"); let ok=false; try{ await navigator.clipboard.writeText(t.value); ok=true; }catch(e){ t.focus(); t.select(); try{ ok=document.execCommand("copy"); }catch(_){} } closeSheet(); toast(ok?"Copied. Paste it anywhere":"Couldn't copy. Hold the text and copy it"); },
   async sendt(){ try{ await navigator.share({text:$("#gtext").value}); }catch(e){ if(e.name!=="AbortError") toast("Sharing didn't work. Copy it instead"); } },
+  // Player photos: the phone offers the camera or the photo library. Kept small, on this device and in backups, never in shared game text
+  photo(v){ S.players.find(p=>p.id===v).photo?openSheet("photo",{id:v}):A.newphoto(v); },
+  newphoto(v){ $("#pick")?.remove(); const f=document.createElement("input"); f.type="file"; f.accept="image/*"; f.id="pick"; f.hidden=true; document.body.append(f);
+    f.onchange=async()=>{ const file=f.files[0]; f.remove(); if(!file) return; let d; try{ d=await square(file); }catch(e){ return toast("That picture can't be used. Try another one"); }
+      const p=S.players.find(q=>q.id===v); if(!p) return; const old=p.photo; p.photo=d; try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){ if(old) p.photo=old; else delete p.photo; return toast("No space left for more photos on this device"); }
+      if(U.sheet) closeSheet(); if(U.view==="players") render(); toast("Photo saved"); }; f.click(); },
+  nophoto(v){ const p=S.players.find(q=>q.id===v); ask({title:"Remove this photo?",text:`${esc(p.name)} stays in your list, only the photo goes.`,yes:"Remove the photo",bad:true,no:"Keep it",fn(){ delete p.photo; redraw(); toast("Photo removed"); }}); },
   crown(v){ U.sheet.ti=v; drawSheet(); },
   // Put a saved player in this game
   addp(id,typed){ const u=U.setup,full=u.sel.length>=MAXP; if(!full){ u.sel.push(id); if(!u.show.includes(id)) u.show.push(id); u.first??=id; }
@@ -608,6 +629,8 @@ function saveRound(){
   const g=G(); if(g.paused) runClock(g); g.rounds.push(g.draft); g.rt.push(elapsed(g)); g.draft=newLine(g); const over=finished(g); if(over) stopClock(g); save(); go(over?"result":"game");
   toast(over?"Game over":`Round ${g.rounds.length} saved`,"Undo",()=>{ if(S.games.includes(g)){ U.gid=g.id; A.undo(); } });
 }
+// The middle of a picture as a small square JPEG (about 15 KB), turned the right way up
+async function square(file){ const u=URL.createObjectURL(file); try{ const im=new Image(); im.src=u; await im.decode(); const w=im.naturalWidth,h=im.naturalHeight,s=Math.min(w,h),c=document.createElement("canvas"); if(!s) throw 0; c.width=c.height=240; const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,240,240); x.imageSmoothingQuality="high"; x.drawImage(im,(w-s)/2,(h-s)/2,s,s,0,0,240,240); return c.toDataURL("image/jpeg",.82); }finally{ URL.revokeObjectURL(u); } }
 // ───────── Games as text, to share and to add ─────────
 // P10|2026-01-31|Name, Name|45x 0 20v|... = date, names, then one part a round. v = phase made, x = not made (0 always makes it),
 // a1 to a3 behind it = AWs used, - = had not joined yet. Extra parts, all optional: i:game id · t:start hhmm,total seconds,clock at the end of each round ·
@@ -669,8 +692,8 @@ document.addEventListener("pointerdown",ev=>{ if(!ev.target.closest) return; if(
   const b=ev.target.closest(".pn"); if(b&&!ev.button) sw={id:ev.pointerId,x:ev.clientX,y:ev.clientY,b,row:b.parentElement,v:b.dataset.v,dx:0,t:setTimeout(hold,500)}; });
 document.addEventListener("pointermove",ev=>{ if(!sw||ev.pointerId!==sw.id||sw.held) return; const dx=ev.clientX-sw.x,dy=ev.clientY-sw.y;
   if(!sw.on){ if(Math.hypot(dx,dy)<10) return; clearTimeout(sw.t); if(Math.abs(dx)<1.5*Math.abs(dy)) return swEnd(); sw.on=true; sw.row.classList.add("swipe"); try{ sw.b.setPointerCapture(sw.id); }catch(e){} }
-  sw.dx=dx; sw.b.style.transform=`translateX(${Math.min(0,dx)}px)`; sw.row.classList.toggle("full",dx<-sw.row.offsetWidth*.55); });
-document.addEventListener("pointerup",ev=>{ if(!sw||ev.pointerId!==sw.id){ if(noClick===Infinity) noClick=Date.now()+400; return; } const {on,held,dx,v,row}=sw,full=dx<-row.offsetWidth*.55; swEnd(); if(on||held||noClick) noClick=Date.now()+400; if(!on) return;
+  sw.dx=dx; sw.b.style.transform=`translateX(${Math.min(0,dx)}px)`; sw.row.classList.toggle("full",dx<-sw.b.offsetWidth*.55); });
+document.addEventListener("pointerup",ev=>{ if(!sw||ev.pointerId!==sw.id){ if(noClick===Infinity) noClick=Date.now()+400; return; } const {on,held,dx,v,row}=sw,full=row.classList.contains("full"); swEnd(); if(on||held||noClick) noClick=Date.now()+400; if(!on) return;
   if(full) A.delp(v); else if(dx<-36||dx>36){ const n=dx<0?v:U.bin===v?null:U.bin; if(n!==U.bin){ U.bin=n; render(); } } });
 document.addEventListener("pointercancel",swEnd); addEventListener("scroll",bubOff,{passive:true});
 
