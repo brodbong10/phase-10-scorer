@@ -1,0 +1,511 @@
+﻿"use strict";
+// ───────── Rules ─────────
+const STD = ["2 sets of 3","1 set of 3 + 1 run of 4","1 set of 4 + 1 run of 4","1 run of 7","1 run of 8","1 run of 9","2 sets of 4",
+  "8 cards of one color", // house rule (the boxed rules say 7)
+  "1 set of 5 + 1 set of 2","1 set of 5 + 1 set of 3"];
+const POINTS = [["Cards 1 to 9",5],["Cards 10 to 12",10],["Skip",15],["Wild",25]];
+const MODES = {classic:["Classic","Finish your phase to move up. The first to go out with Phase 10 done wins."],
+  shared:["Everyone moves up","All players move to the next phase every round. After Phase 10, the lowest score wins."]};
+const MAXP = 8, COL = ["#338ced","#e76624","#00a888","#d28e05","#e24d8b","#0aac23","#9887ef","#eb6263"];
+
+// ───────── Saved data ─────────
+// game.players[i].join = {k,t,ph,pts}: joined before round k+1, at time t, on phase ph, with pts points
+// rounds[k][i] = {pts,done,auto} or null when that player had not joined yet · rt[k] = game clock when round k+1 ended
+const KEY = "phase10scorer.v1";
+let S = {v:2,players:[],games:[]}, STORE_OK = true;
+try { const t = localStorage.getItem(KEY); if (t) S = clean(JSON.parse(t)); } catch (e) {
+  STORE_OK = false; try { const t = localStorage.getItem(KEY); if (t) { localStorage.setItem(KEY+".damaged", t); STORE_OK = true; } } catch (_) {}
+}
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { STORE_OK = false; } }
+// Rebuild every record field by field, so a damaged or edited backup can't break the app
+function clean(d){
+  if (!d || !Array.isArray(d.players) || !Array.isArray(d.games)) throw new Error("not a Phase 10 Scorer backup");
+  const str=(x,n)=>String(x??"").slice(0,n), int=(x,a,b)=>Math.min(b,Math.max(a,Math.round(Number(x))||0)), id=x=>str(x,40).replace(/[^\w-]/g,""), T=9e15;
+  const pl=p=>({id:id(p.id),name:str(p.name,14)||"Player",pl:int(p.pl,0,7)});
+  const en=e=>e?{pts:e.pts==null?null:int(e.pts,0,999),done:!!e.done||e.pts===0,auto:!!e.auto}:blank();
+  return {v:2,players:d.players.map(pl),games:d.games.map(g=>{
+    const ps=g.players.map(p=>{const q=pl(p); if(p.join) q.join={k:int(p.join.k,0,999),t:int(p.join.t,0,T),ph:int(p.join.ph,1,10),pts:int(p.join.pts,0,9999)}; return q;}), n=ps.length;
+    if(n<2||!Array.isArray(g.rounds)) throw new Error("damaged game");
+    const line=(r,k)=>ps.map((p,i)=>p.join&&p.join.k>k?null:en(r?.[i])), ov={};
+    for(const k in g.ov||{}) ov[int(k,0,999)]=int(g.ov[k],0,n-1);
+    return {id:id(g.id),start:int(g.start,0,T),endAt:g.endAt?int(g.endAt,0,T):null,ended:!!g.ended,hidden:!!g.hidden,paused:g.paused?int(g.paused,0,T):null,off:int(g.off,0,T),
+      mode:g.mode==="shared"?"shared":"classic",phases:STD.map((p,i)=>str(g.phases?.[i],60)||p),players:ps,track:!!g.track,first:int(g.first,0,n-1),ov,
+      rounds:g.rounds.map((r,k)=>line(r,k).map(e=>e&&{...e,pts:e.pts??0})),rt:g.rounds.map((_,k)=>g.rt?.[k]==null?null:int(g.rt[k],0,T)),draft:line(g.draft,g.rounds.length)};
+  })};
+}
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function blank(){ return {pts:null,done:false,auto:false}; }
+const newLine = g => g.players.map(p=>p.join&&p.join.k>g.rounds.length?null:blank());
+const plural = (n,w) => n+" "+w+(n===1?"":"s");
+const nth = n => ["1st","2nd","3rd"][n-1]||n+"th";
+
+// ───────── Game engine: everything is worked out from the list of rounds ─────────
+// ph = phases completed (0-10), tot = points. hist[k] = state after k rounds
+function replay(g, upto=g.rounds.length){
+  let ph=g.players.map(p=>p.join?p.join.ph-1:0), tot=g.players.map(p=>p.join?p.join.pts:0), overAt=null, win=null; const hist=[{ph,tot}];
+  for(let k=0;k<upto;k++){ const r=g.rounds[k];
+    ph=ph.map((p,i)=>r[i]&&(g.mode==="shared"||r[i].done)?Math.min(10,p+1):p);
+    tot=tot.map((t,i)=>t+(r[i]?r[i].pts:0)); hist.push({ph,tot});
+    // Classic: the game ends only when someone GOES OUT (0 points) with Phase 10 complete, and that player wins.
+    // Phase 10 done without going out: the game goes on and the others can still catch up.
+    if(overAt==null){ if(g.mode==="shared"){ if(ph.some(p=>p===10)) overAt=k+1; }
+      else { const w=r.findIndex((e,i)=>e&&e.pts===0&&ph[i]===10); if(w>=0){ overAt=k+1; win=w; } } }
+  }
+  return {ph,tot,hist,overAt,win};
+}
+const finished = g => g.ended || replay(g).overAt!=null;
+// Best first: more phases, then fewer points
+function ranks(st){
+  const w=st.win??-1, cmp=(a,b)=>(b===w)-(a===w)||st.ph[b]-st.ph[a]||st.tot[a]-st.tot[b], order=st.ph.map((_,i)=>i).sort((a,b)=>cmp(a,b)||a-b), rank=[];
+  order.forEach((p,k)=>rank[p]=k&&cmp(order[k-1],p)===0?rank[order[k-1]]:k+1);
+  return {order,rank};
+}
+const winners = g => { const r=ranks(replay(g)); return r.order.filter(i=>r.rank[i]===1); };
+// Dealer: whoever scored the most points in the round before (that round only). Equal: the higher total deals.
+function dealer(g,k=g.rounds.length){
+  if(g.ov[k]!=null) return g.ov[k]; if(!k) return g.first;
+  const r=g.rounds[k-1],tot=replay(g,k).tot; let b=-1;
+  r.forEach((e,i)=>{ if(e&&(b<0||e.pts>r[b].pts||(e.pts===r[b].pts&&tot[i]>tot[b]))) b=i; });
+  return b<0?g.first:b;
+}
+const names = a => a.length<2?a.join(""):a.slice(0,-1).join(", ")+" & "+a.at(-1);
+// Clock
+const elapsed = g => Math.max(0,(g.endAt||g.paused||Date.now())-g.start-g.off);
+const hms = ms => {const s=Math.floor(ms/1000),p=x=>String(x).padStart(2,"0");return (s>=3600?Math.floor(s/3600)+":"+p(Math.floor(s/60)%60):Math.floor(s/60))+":"+p(s%60);};
+const stopClock = g => { g.endAt=g.paused||Date.now(); g.paused=null; };
+const runClock = g => { const t=g.endAt||g.paused; if(t) g.off+=Date.now()-t; g.endAt=g.paused=null; };
+const roundMs = g => g.rounds.map((_,k)=>g.rt[k]==null||(k&&g.rt[k-1]==null)?null:Math.max(0,g.rt[k]-(k?g.rt[k-1]:0)));
+
+// ───────── Funny titles: one for every player, picked from what really happened ─────────
+// Fill {x} placeholders in a list of [title, comment]
+const X=(a,v={})=>a.map(p=>p.map(s=>s.replace(/\{(\w)\}/g,(_,q)=>v[q])));
+function roasts(g){
+  const st=replay(g),R=ranks(st),n=g.players.length,out=[],used=new Set(); let seed=[...g.id].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+  const pick=a=>a[(seed=(seed*1103515245+12345)>>>0,(seed>>>8)%a.length)];
+  const F=g.players.map((p,i)=>{const e=g.rounds.map(r=>r[i]).filter(Boolean);let run=0,stuck=0,at=0,ph=p.join?p.join.ph:1;
+    e.forEach(x=>{if(ph>10) return; if(g.mode==="shared"||x.done){ph++;run=0;}else if(++run>stuck){stuck=run;at=ph;}});
+    return {zero:e.filter(x=>x.pts===0).length,max:Math.max(0,...e.map(x=>x.pts)),stuck,at,n:e.length};});
+  const most=(i,k)=>F[i][k]===Math.max(...F.map(f=>f[k])), w=R.order.filter(i=>R.rank[i]===1), last=R.order[n-1];
+  const give=(i,opts)=>{const o=opts.filter(x=>!used.has(x[0])); if(!o.length) return false; const c=pick(o); used.add(c[0]); out[i]={t:c[0],c:c[1]}; return true;};
+  R.order.forEach((i,pos)=>{ const f=F[i],gap=st.tot[i]-st.tot[w[0]];
+    if(w.includes(i)&&give(i,[["The Phase Boss","Please check their sleeves."],["Card Royalty","Will mention this for the next three weeks."],["Unfairly Lucky","Says it was all skill."],["Main Character","Everyone else was just in the background."],
+      ["Certified Card Shark","Smiled way too much the whole game."],["The Final Boss","Nobody was ready."],["Undisputed Champion","Already asking for a trophy."],["Lucky Socks","Wearing them again next time, unwashed."],
+      ["Too Good to Be Fair","A full investigation has been opened."],["The Mastermind","Planned this since the first shuffle."],["Group Chat Legend","The screenshot is already posted."],["Retired Undefeated","Says they won't play again. They will."],
+      ["Smug Mode On","Will not stop humming."],["Born for This","Shuffled in the womb."],["Winner Winner","Somebody owes them dinner."],["Professional Gloater","Training for this moment for years."],
+      ["Card Whisperer","The deck just listens to them."],["Ten Out of Ten","Would beat everyone again."],["Suspiciously Calm","Knew exactly what was coming."],["House Rules Expert","Won by rules only they remember."],...X(XE.win)])) return;
+    if(i===last&&n>2&&give(i,[["Points Billionaire","If high score won, this was a masterclass."],["Emotional Support Player","Somebody had to make the others look good."],["Card Collector","Came to play, stayed to collect."],["Just Warming Up","Will be ready in about four more games."],
+      ["Participation Trophy","It's the taking part that counts. Apparently."],["Generous Soul","Let everyone else win. On purpose, surely."],["Wrong Game","Thought it was lowest phase wins."],["Points Hoarder","Kept every card like it was rent money."],
+      ["Comeback Loading","Loading... still loading..."],["Card Museum","Holding a full collection, on display all night."],["Brave Effort","Very brave. Not very effective."],["Rebuilding Year","Next season is the one."],
+      ["Fan Favourite","Everyone was cheering. For the others."],["Deck Sponge","Absorbed every card on the table."],["Moral Victory","The only kind of victory today."],["Plot Twist Pending","The twist was supposed to come. It didn't."],
+      ["Sunday League","Plays for the love of the game."],["The Opening Act","Warmed up the crowd for the winner."],...X(XE.last)])) return;
+    if(g.players[i].join&&give(i,[["Fashionably Late",`Joined in round ${g.players[i].join.k+1} and acted like nothing happened.`],["Better Late Than Never",`Showed up in round ${g.players[i].join.k+1}. Still blamed the traffic.`],["Surprise Guest",`Walked in at round ${g.players[i].join.k+1} like they owned the table.`],...X(XE.late,{k:g.players[i].join.k+1})])) return;
+    if(pos===1&&st.ph[i]===st.ph[w[0]]&&gap>0&&gap<=30&&give(i,[["So Close It Hurts",`Lost by ${gap} points. We don't talk about it.`],["Photo Finish",`${gap} points short. Asking for a recount.`],["Silver Lining",`Only ${gap} points away. Still not over it.`],["Robbed",`Lost by ${gap}. Filing a complaint.`],...X(XE.close,{g:gap})])) return;
+    if(f.stuck>=3&&most(i,"stuck")&&give(i,[[`Mayor of Phase ${f.at}`,`Stayed there ${f.stuck} extra rounds. Should be paying rent.`],[`Phase ${f.at} Resident`,`Got a mailbox there after ${f.stuck} extra rounds.`],["Stuck in Traffic",`Sat on phase ${f.at} for ${f.stuck} extra rounds. Honked a lot.`],["Unpacked and Settled",`Moved into phase ${f.at} for ${f.stuck} extra rounds. Hung pictures.`],...X(XE.stuck,{f:f.at,s:f.stuck})])) return;
+    if(f.zero>=2&&most(i,"zero")&&give(i,[["Allergic to Cards",`Scored 0 in ${f.zero} rounds. Very suspicious.`],["Speed Runner",`Out first ${f.zero} times. Was anyone else even playing?`],["Empty Hands Club",`${f.zero} rounds with nothing left. Founder and president.`],["Card Ninja",`Vanished ${f.zero} times without a trace.`],...X(XE.zero,{z:f.zero})])) return;
+    if(f.max>=50&&most(i,"max")&&give(i,[["Human Card Shelf",`Held ${f.max} points in one round. Strong arms.`],["Heavy Lifter",`Carried ${f.max} points in a single round. Do they need a hand?`],["Walking Deck",`${f.max} points in one round. Brought the whole box home.`],["Ouch",`${f.max} points in one round. Someone check on them.`],...X(XE.big,{m:f.max})])) return;
+    if(f.n>2&&!f.zero&&give(i,[["Never Lets Go","Not one 0 all game. Keeps cards like family photos."],["Commitment Issues","Never fully emptied their hand. Not once."],["Sentimental Hoarder","Couldn't let a single card go all game."],...X(XE.never)])) return;
+    give(i,[["Here for the Snacks","The game was a nice bonus."],["Silent but Dangerous","Mostly silent."],["Skip Card Magnet","Has seen more skips than turns."],["Strategic Genius","Nobody understood the strategy. Including them."],["One More Round","Has said it five times already."],["Professional Shuffler","Great hands. Terrible cards."],["Almost Had It","Needed just one card. Every single round."],["Blames the Dealer","Even when they were the dealer."],
+      ["Wild Card Collector","Saved every wild for a day that never came."],["Poker Face","Nobody could read them. Including the cards."],["Table Talker","Talked more than they played."],["The Philosopher","Had a theory about every card."],
+      ["Sore Loser in Training","Practising the face for next time."],["Cheerleader","Clapped for everyone, beat no one."],["The Negotiator","Tried to trade cards. That isn't allowed."],["Overthinker","Took four minutes to discard a 3."],
+      ["Middle Child","Not first, not last, just vibing."],["Phone Checker","Played one-handed most of the night."],["Secret Agent","Nobody knows what they were doing. Neither do they."],["The Commentator","Narrated every turn like live sport."],
+      ["Rule Lawyer","Read the box out loud. Twice."],["Comfortably Average","Perfectly balanced, as all things should be."],["Discard Pile Fan","Gave the next player everything they wanted."],["The Optimist","Was sure the next card would be the one."],
+      ["Snack Guardian","Protected the chips with their life."],["Lucky Charm","Brought luck to everyone except themselves."],["Card Counter","Counted every card. Still lost count."],["Drama Royalty","Every skip was a personal attack."],
+      ["Chaos Agent","Skipped people just to feel something."],["Sleepy Player","Woke up for their turn. Usually."],["Tactical Genius","The tactics are still under review."],["Shuffle Critic","Didn't like a single shuffle all night."],
+      ["Quietly Furious","Smiling on the outside."],["The Strategist","Had a plan. The cards had other plans."],["Mid-Table Legend","Living proof that the middle is fine."],["Pick-Up Artist","Drew from the deck. Always the deck."],...X(XE.mid)]);
+  });
+  return out;
+}
+
+// ───────── Live titles: a fresh funny title + comment for every player after each round ─────────
+const LIVE={
+  start:[["Clean Slate","Zero points. Peak performance."],["Full of Hope","Hasn't seen their cards yet."],["Warming Up","Stretching the shuffling fingers."],["Fresh Start","Everyone is a winner. For now."],["Big Talk","Already promised to win."],["Ready-ish","Mostly ready. Kind of."],["Calm Before the Storm","The storm is being shuffled."],["Lucky Seat","Picked the lucky chair. Allegedly."],["Game Face On","It's a bit much, honestly."],["Confident","Too confident for round one."]],
+  lead:[["Top of the Table","Enjoy it while it lasts."],["Running Away","Someone stop them."],["Pace Setter","Everyone else is just following."],["Front Runner","Looking over their shoulder a lot."],["Leader of the Pack","Already practising the speech."],["Wearing the Crown","It's heavy. They don't mind."],["Number One","Don't let it go to your head. Too late."],["In Charge","Acting like they own the deck."],["Way Too Comfortable","Leaning back in the chair now."],["Hunted","Everyone is coming for them."],["Smug Mode","That smile is getting annoying."],["Untouchable","For now."]],
+  last:[["Bottom of the Pile","Saving the best for last."],["Slow Burner","Any minute now."],["Underdog","Everyone loves an underdog. Nobody bets on one."],["Chasing","Can see the others. Far away."],["Needs a Plot Twist","This story needs one badly."],["Late Bloomer","Still blooming."],["Building Suspense","Making it dramatic on purpose."],["Scenic Route","No rush. Apparently."],["Last but Not Least","Okay. Last."],["Comeback Loading","Loading... still loading..."],["Points Magnet","Points just love them."],["It's Fine","Everything is fine. Totally fine."]],
+  out:[["Gone in a Flash","Out before anyone blinked."],["Empty Hands","Nothing to see here."],["Speedy","Left everyone holding cards."],["Clean Getaway","Zero points. Zero regrets."],["Show-off","Went out and made it look easy."],["Ninja","Didn't even see them leave."]],
+  big:[["Ouch","{p} points that round. Breathe."],["Heavy Hands","Got stuck holding {p} points."],["Card Sponge","Soaked up {p} points."],["Rough Round","{p} points. We won't mention it."],["Collector's Edition","{p} points of premium cards."]],
+  stuck:[["Phase {f} Again","Round {s} on this phase. Getting comfy."],["Stuck on Repeat","Phase {f} for {s} rounds now."],["Long Stay","Phase {f} should start charging rent."],["Not Moving","{s} rounds on phase {f}. Still believing."],["Season Ticket","Bought a pass for phase {f}."]],
+  made:[["Moving Up","Phase done. Smug face loading."],["On the Move","One more phase down."],["Progress","Small steps. Still steps."],["Climbing","Up one phase. Showing off a bit."],["Look at Them Go","Someone's been practising."],["Nailed It","Didn't even sweat. Much."]],
+  miss:[["Almost","So close. Again."],["Next Time","That phase is personally against them."],["Missing One Card","It's always one card."],["Thinking Face","Stared at their hand for ages."],["Blames the Shuffle","Definitely the shuffle's fault."],["Not Today","Phase said no."]],
+  fin:[["At the Finish Line","Phase 10 done. Just needs an empty hand."],["One Step from Glory","All phases done. Go out already."],["Waiting to Pounce","Phase 10 complete. Watching the door."],["Victory Lap Pending","Everything done except the last trick."],["Almost a Legend","Needs one clean hand to make history."]],
+  mid:[["Quietly Lurking","Watch out for this one."],["Mid-Table Hero","Not first, not last. Balanced."],["Sneaky","Nobody is watching them. Big mistake."],["Hanging In","Doing just fine. Probably."],["Dark Horse","Has a plan. Maybe."],["Just Vibing","Here for a good time."],["Under the Radar","Flying low, plotting high."],["Steady Eddie","Not exciting. Not bad either."]]};
+for(const k in XL) LIVE[k].push(...XL[k]);
+function liveTitles(g,k){
+  const H=replay(g,k).hist,st=H[k],R=ranks(st),r=k?g.rounds[k-1]:null,out=[],used=new Set(),cl=g.mode==="classic";
+  const on=g.players.map(p=>!p.join||p.join.k<=k), act=R.order.filter(i=>on[i]);
+  const big=r?Math.max(0,...r.map(e=>e?e.pts:0)):0, n=act.length;
+  act.forEach(i=>{ let seed=[...(g.id+k+"."+i)].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+    const e=r&&r[i],ph=Math.min(10,st.ph[i]+1); let s=0; for(let j=k;j>0&&H[j-1]&&H[j].ph[i]===H[j-1].ph[i]&&g.rounds[j-1][i];j--) s++;
+    const fill=t=>t.replace("{p}",e?e.pts:0).replace("{f}",ph).replace("{s}",s+1);
+    const list=!k||!e?LIVE.start:cl&&H[k].ph[i]===10?LIVE.fin:R.rank[i]===1?LIVE.lead:n>2&&i===act.at(-1)&&R.rank[i]>1?LIVE.last:e.pts===0?LIVE.out:e.pts>=50&&e.pts===big?LIVE.big:cl&&s>=2?LIVE.stuck:cl&&H[k].ph[i]>H[k-1].ph[i]?LIVE.made:cl?LIVE.miss:LIVE.mid;
+    let o=list.filter(x=>!used.has(x[0])); if(!o.length) o=LIVE.mid.filter(x=>!used.has(x[0])); if(!o.length) o=list;
+    const c=o[(seed>>>3)%o.length]; used.add(c[0]); out[i]={t:fill(c[0]),c:fill(c[1]),ph}; });
+  return {R,st,act,out};
+}
+const cl10=(g,st,i)=>g.mode==="classic"&&st.ph[i]===10;
+function liveStrip(g,k){
+  const {R,st,act,out}=liveTitles(g,k);
+  return `<div class="lb" aria-label="Standings">${act.map(i=>{const p=g.players[i],t=out[i];return `<div class="lc" style="--c:${COL[p.pl]}"><div class="row"><b class="sm" style="color:var(--c)">${k?nth(R.rank[i]):"–"}</b><span class="dim sm">${cl10(g,st,i)?"10 done":`Phase ${t.ph}`}</span></div><b class="cut lnm">${esc(p.name)}</b><b class="lpt">${st.tot[i]}</b><b class="sm lt">${esc(t.t)}</b><span class="dim sm lcm">${esc(t.c)}</span></div>`}).join("")}</div>`;
+}
+
+// ───────── Screen state ─────────
+let U={view:"home",gid:null,edit:null,sheet:null,setup:null,scrub:null}, toastT=null, poster=null;
+const $=s=>document.querySelector(s), G=()=>S.games.find(g=>g.id===U.gid);
+const draft=()=>U.edit?U.edit.draft:G().draft, roundIx=()=>U.edit?U.edit.k:G().rounds.length;
+const svg=d=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const PEN=svg("M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"), X_=svg("M6 6l12 12M18 6L6 18"), BACK=svg("M15 5l-7 7 7 7"), MORE=svg("M5 12h.01M12 12h.01M19 12h.01");
+const steps=(n,c)=>`<div class="steps" style="--c:${COL[c]}" aria-hidden="true">${Array.from({length:10},(_,k)=>`<i class="${k<n?"on":""}"></i>`).join("")}</div>`;
+const stairs=(n,c)=>`<div class="stairs" ${c==null?"":`style="--c:${COL[c]}"`} aria-hidden="true">${Array.from({length:10},(_,k)=>`<i style="--k:${k+1}" class="${k<n?"on":""} ${c==null&&k===9?"hot":""}"></i>`).join("")}</div>`;
+
+function render(top){ $("#app").innerHTML={home,history,stats,setup,game,result}[U.view](); drawSheet(false); if(top) scrollTo(0,0); wake(U.view==="game"); }
+function go(view,extra={}){ Object.assign(U,{view,sheet:null,edit:null,scrub:null},extra); render(true); if(view==="result") makePoster(); }
+function openSheet(t,x={}){ $("#toast").hidden=true; U.sheet={t,...x}; drawSheet(true); $("#sheet .sh").focus({preventScroll:true}); }
+function closeSheet(){ U.sheet=null; render(); }
+function drawSheet(anim){
+  const el=$("#sheet"),old=$("#sheet .sh"),y=old?old.scrollTop:0; el.hidden=!U.sheet; document.body.style.overflow=U.sheet?"hidden":"";
+  if(!U.sheet){ el.innerHTML=""; return; }
+  el.className=anim?"anim":""; el.innerHTML=`<div class="sh" role="dialog" aria-modal="true" tabindex="-1">${SH[U.sheet.t](U.sheet)}</div>`; if(!anim) $("#sheet .sh").scrollTop=y;
+}
+function toast(msg,label,fn){ clearTimeout(toastT); const t=$("#toast"); t.innerHTML=`<span>${esc(msg)}</span>${label?`<button>${label}</button>`:""}`; t.hidden=false;
+  if(label) t.querySelector("button").onclick=()=>{t.hidden=true;fn();}; toastT=setTimeout(()=>t.hidden=true,label?6000:3000); }
+let wl=null;
+async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigator.wakeLock.request("screen"); wl.addEventListener("release",()=>wl=null); } else if(!on&&wl){ await wl.release(); wl=null; } }catch(e){} }
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) wake(U.view==="game"); });
+setInterval(()=>{ const c=$("#clock"),g=G(); if(c&&g) c.textContent=clockText(g); },1000);
+const clockText=g=>g.paused?hms(elapsed(g))+" paused":hms(elapsed(g));
+
+// ───────── Home, history, stats ─────────
+const tabs=()=>`<div class="bar"><nav>${[["home","Home"],["history","History"],["stats","Stats"]].map(t=>`<button data-a="tab" data-v="${t[0]}" ${U.view===t[0]?'aria-current="page"':""}>${t[1]}</button>`).join("")}</nav></div>`;
+const byDate=a=>a.sort((x,y)=>y.start-x.start), done=()=>byDate(S.games.filter(finished)), live=()=>byDate(S.games.filter(g=>!finished(g)));
+const day=(t,o={day:"numeric",month:"short"})=>new Date(t).toLocaleDateString("en-GB",o), clockAt=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+function home(){
+  const last=done().find(g=>!g.hidden);   // a deleted game leaves home, but stays in history and stats
+  return `<div class="home"><div class="row" style="justify-content:flex-end;height:0"><button class="ib" style="margin-top:44px" data-a="sheet" data-v="menu" aria-label="Settings and backup">${MORE}</button></div><h1>Phase 10<br>Scorer</h1></div>${stairs(10)}
+  ${STORE_OK?"":`<p class="bad" style="margin-bottom:14px">This browser is blocking saved data, so games will be lost when you close it.</p>`}
+  <button class="btn pri" data-a="new">New game</button>
+  ${live().map(g=>`<button class="btn" data-a="resume" data-v="${g.id}">Continue round ${g.rounds.length+1}<span class="dim sm cut" style="font-weight:500">${esc(names(g.players.map(p=>p.name)))}</span></button>`).join("")}
+  ${last?`<h2>Last game</h2>${standRows(last)}<div style="margin-top:18px"><button class="btn" data-a="open" data-v="${last.id}">See the results</button><button class="btn" data-a="again" data-v="${last.id}">Play again</button></div>`:""}${tabs()}`;
+}
+function standRows(g,fun){
+  const st=replay(g),r=ranks(st);
+  return r.order.map(i=>{const p=g.players[i];return `<div class="st"><span class="r">${r.rank[i]}</span><div class="grow"><div class="row"><b class="grow cut" style="font-size:18px">${esc(p.name)}</b><b>${st.tot[i]}</b></div>${fun?`<b class="sm" style="display:block;margin-top:2px">${fun[i].t}</b><span class="dim sm" style="display:block">${fun[i].c}</span>`:""}<span class="dim sm">${st.ph[i]} of 10 phases${p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""}</span>${steps(st.ph[i],p.pl)}</div></div>`}).join("");
+}
+// Every finished game, newest first, under a month heading: the day, start and end time, length, rounds, mode and
+// winning score. Games deleted from the home screen stay here (only "Delete forever" removes them).
+function history(){
+  const a=done(); if(!a.length) return `<h1>History</h1><p class="dim">Finished games will appear here.</p>${tabs()}`;
+  let out="",mo="";
+  a.forEach(g=>{ const m=day(g.start,{month:"long",year:"numeric"}),st=replay(g),w=winners(g),end=g.endAt||g.start+g.off+elapsed(g);
+    if(m!==mo){ out+=`${mo?"</div>":""}<h2 class="mo">${m}</h2><div class="rows">`; mo=m; }
+    out+=`<button data-a="open" data-v="${g.id}"><span class="grow"><span class="row"><b class="grow cut">${esc(names(w.map(i=>g.players[i].name)))} ${w.length>1?"tied":"won"}</b><span class="dim sm">${day(g.start,{weekday:"short",day:"numeric",month:"short"})}</span></span>
+      <span class="dim sm" style="display:block">${clockAt(g.start)} to ${clockAt(end)}, ${hms(elapsed(g))}</span>
+      <span class="dim sm" style="display:block">${MODES[g.mode][0]}, ${plural(g.rounds.length,"round")}, winning score ${st.tot[w[0]]}</span>
+      <span class="dim sm cut">${esc(g.players.map(p=>p.name).join(", "))}</span></span></button>`; });
+  return `<h1>History</h1><p class="dim sm">${plural(a.length,"finished game")}. Tap one to see every round.</p>${out}</div>${tabs()}`;
+}
+// Stats over every finished game (deleted-from-home games included), with date and mode filters. One card a player:
+// wins, win rate, average score, average phases, best (lowest) score, games, and a phase breakdown:
+// success rate = how often they made that phase in a round they spent on it (Classic games only),
+// average points = what they scored in rounds spent on that phase.
+function stats(){
+  const f=U.sf??={when:"all",mode:"all",pb:"rate",open:{}};
+  if(!done().length) return `<h1>Stats</h1><p class="dim">Finish a game to see averages, best scores and who wins most.</p>${tabs()}`;
+  const now=new Date(),from={all:0,month:new Date(now.getFullYear(),now.getMonth(),1).getTime(),year:new Date(now.getFullYear(),0,1).getTime()}[f.when];
+  const a=done().filter(g=>g.start>=from&&(f.mode==="all"||g.mode===f.mode));
+  const chips=(k,o)=>`<div class="chips" style="margin-top:8px">${o.map(([v,t])=>`<button data-a="sf" data-v="${k}:${v}" aria-pressed="${f[k]===v}">${t}</button>`).join("")}</div>`;
+  const filt=chips("when",[["all","All dates"],["month","This month"],["year","This year"]])+chips("mode",[["all","All modes"],["classic","Classic"],["shared","Everyone moves up"]]);
+  if(!a.length) return `<h1>Stats</h1>${filt}<p class="dim" style="margin-top:20px">No finished games match these filters.</p>${tabs()}`;
+  const P={}; let all=[],best=null,ms=0;
+  a.forEach(g=>{const st=replay(g),w=winners(g);ms+=elapsed(g);g.players.forEach((p,i)=>{
+    const q=P[p.id]??={id:p.id,name:p.name,pl:p.pl,n:0,w:0,ph:0,pts:0,best:null,att:Array(10).fill(0),made:Array(10).fill(0),on:Array(10).fill(0),sum:Array(10).fill(0)};
+    q.n++; q.ph+=st.ph[i]; q.pts+=st.tot[i]; all.push(st.tot[i]); q.best=q.best==null?st.tot[i]:Math.min(q.best,st.tot[i]);
+    if(w.includes(i)){q.w++; if(!best||st.tot[i]<best.v) best={v:st.tot[i],name:p.name};}
+    g.rounds.forEach((r,k)=>{const e=r[i],ph=st.hist[k].ph[i]; if(!e||ph>=10) return; q.on[ph]++; q.sum[ph]+=e.pts;
+      if(g.mode==="classic"){ q.att[ph]++; if(st.hist[k+1].ph[i]>ph) q.made[ph]++; }});});});
+  const L=Object.values(P).sort((x,y)=>y.w-x.w||y.w/y.n-x.w/x.n||x.pts/x.n-y.pts/y.n);
+  const card=(p,k)=>{ const open=f.open[p.id],mx=Math.max(1,...p.sum.map((s,j)=>p.on[j]?s/p.on[j]:0));
+    const kv=(t,v)=>`<span><small>${t}</small><b>${v}</b></span>`;
+    const bars=Array.from({length:10},(_,j)=>{ const rate=f.pb==="rate",has=rate?p.att[j]:p.on[j],v=!has?null:rate?Math.round(100*p.made[j]/p.att[j]):Math.round(p.sum[j]/p.on[j]);
+      return `<div class="pb"><span class="dim">Phase ${j+1}</span><div class="trk"><i style="width:${v==null?0:rate?v:100*v/mx}%;background:${COL[p.pl]}"></i></div><b>${v==null?"–":rate?v+"%":v}</b></div>`; }).join("");
+    return `<div class="card"><div class="row"><b class="grow cut" style="font-size:21px">${esc(p.name)}</b><span class="dim sm">${nth(k+1)}</span></div>${steps(Math.round(p.ph/p.n),p.pl)}
+      <div class="kv">${kv("Wins",`${p.w} of ${p.n}`)}${kv("Win rate",Math.round(100*p.w/p.n)+"%")}${kv("Average score",Math.round(p.pts/p.n))}${kv("Average phases",(p.ph/p.n).toFixed(p.ph%p.n?1:0))}${kv("Best score",p.best)}${kv("Games played",p.n)}</div>
+      <button class="pbh" data-a="pbo" data-v="${p.id}" aria-expanded="${!!open}"><span>Phase breakdown</span><span>${open?"Hide":"Show"}</span></button>
+      ${open?`${chips("pb",[["rate","Success rate"],["pts","Average points"]])}<p class="dim sm" style="margin:8px 0 4px">${f.pb==="rate"?"How often the phase was made in a round spent on it. Classic games only.":"Points scored in rounds spent on that phase. Lower is better."}</p>${bars}`:""}</div>`; };
+  return `<h1>Stats</h1>${filt}<div class="facts dim sm"><span><b>${a.length}</b>${a.length===1?"game":"games"}</span><span><b>${Math.round(all.reduce((x,y)=>x+y,0)/all.length)}</b>average score</span><span><b>${hms(ms/a.length)}</b>average game</span></div>
+  ${best?`<p class="dim">Best winning score: <b style="color:var(--ink)">${best.v}</b> by ${esc(best.name)}</p>`:""}
+  <h2>Players</h2>${L.map(card).join("")}${tabs()}`;
+}
+
+// ───────── New game (one screen) ─────────
+const free=(used,want)=>!used.includes(want)?want:[0,1,2,3,4,5,6,7].find(i=>!used.includes(i))??want;
+function setup(){
+  const u=U.setup,s=u.sel,nm=id=>esc(S.players.find(p=>p.id===id).name);
+  return `<div class="head"><button class="ib" data-a="tab" data-v="home" aria-label="Back">${BACK}</button><h1>New game</h1><span class="ib"></span></div>
+  <h2 style="margin-top:18px">Who's playing?</h2><div class="rows">${S.players.map(p=>{const k=s.indexOf(p.id);return `<div style="gap:4px"><button class="pick" data-a="pick" data-v="${p.id}" aria-pressed="${k>=0}"><span class="grow cut">${esc(p.name)}</span><b>${k>=0?k+1:""}</b></button><button class="ib dim" data-a="editp" data-v="${p.id}" aria-label="Edit ${esc(p.name)}">${PEN}</button></div>`}).join("")}</div>
+  <div class="chips" style="margin-top:14px"><button data-a="sheet" data-v="player">Add a player</button>${S.players.length?`<button data-a="sheet" data-v="people">Edit players</button>`:""}</div>
+  ${s.length>1?`<h2>Who deals first?</h2><div class="chips">${s.map(id=>`<button class="dl" data-a="first" data-v="${id}" aria-pressed="${u.track&&u.first===id}">${nm(id)}</button>`).join("")}<button class="nt" data-a="first" data-v="" aria-pressed="${!u.track}">Don't track</button></div>${u.track?`<p class="dim sm" style="margin-top:10px">After that, whoever scores the most points in a round deals the next one.</p>`:""}`:""}
+  <h2>Rules</h2><button class="btn" style="text-align:left;background:var(--s1);font-weight:600" data-a="more" aria-expanded="${!!u.more}">${MODES[u.mode][0]}, ${{std:"standard",mix:"shuffled",own:"custom"}[u.set]} phases<span class="dim" style="float:right">${u.more?"Hide":"Change"}</span></button>
+  ${u.more?`<div class="opt">${Object.entries(MODES).map(([k,m])=>`<button data-a="mode" data-v="${k}" aria-pressed="${u.mode===k}"><b>${m[0]}</b><br><span>${m[1]}</span></button>`).join("")}</div>
+  <div class="chips" style="margin:16px 0 6px">${[["std","Standard"],["mix","Shuffled"],["own","Custom"]].map(x=>`<button data-a="set" data-v="${x[0]}" aria-pressed="${u.set===x[0]}">${x[1]}</button>`).join("")}</div>
+  <div class="rows">${u.phases.map((p,i)=>`<div style="min-height:46px"><b style="width:24px">${i+1}</b>${u.set==="own"?`<input class="txt" maxlength="60" data-ph="${i}" aria-label="Phase ${i+1}" value="${esc(p)}">`:`<span>${esc(p)}</span>`}</div>`).join("")}</div>`:""}
+  <div class="bar"><button class="btn pri ${s.length<2?"wait":""}" data-a="start">${s.length<2?"Choose at least 2 players":`Start with ${s.length} players`}</button></div>`;
+}
+
+// ───────── Game screen: scores are entered right on the list ─────────
+// One blank score is fine: that player went out (0 points, phase made). Two or more blanks can't be saved.
+const blanks=()=>draft().map((e,i)=>e&&e.pts==null?i:-1).filter(i=>i>=0);
+const outBlank=()=>{const b=blanks();return b.length===1&&!draft().some(e=>e&&e.pts===0)?b[0]:-1;};
+// 50+ with neither button picked: the score can't tell, so the round waits for ✓ or ✗
+const undecided=()=>{const g=G(),st=replay(g,roundIx());return g.mode==="classic"?draft().map((e,i)=>e&&e.pts!=null&&e.pts>=50&&!e.done&&!e.man&&!fin(g,st,i)?i:-1).filter(i=>i>=0):[];};
+// A round only ends when someone goes out, so a new round needs one 0 (or the one blank = went out)
+const noOut=()=>!U.edit&&outBlank()<0&&!draft().some(e=>e&&e.pts===0);
+// Every card is worth 5, 10, 15 or 25, so a score always ends in 0 or 5
+const odd=()=>draft().map((e,i)=>e&&e.pts!=null&&e.pts%5?i:-1).filter(i=>i>=0);
+// …and only ONE player can go out
+const zeros=()=>U.edit?[]:draft().map((e,i)=>e&&e.pts===0?i:-1).filter(i=>i>=0);
+const footText=()=>{const b=blanks(),o=outBlank(),go=U.edit?"Save correction":`Finish round ${roundIx()+1}`,m=o<0?b.length:0,u=m?[]:undecided(),z=!m&&!u.length&&noOut(),zz=zeros().length>1;
+  const od=odd(); if(od.length) return [1,`Scores end in 0 or 5: ${names(od.map(i=>G().players[i].name))}`];
+  return [m||u.length||z||zz,zz?"Only one player can have 0":m?`${plural(m,"score")} left`:u.length?`Mark ${names(u.map(i=>G().players[i].name))}`:z?"Who went out? Give them 0":o>=0?`${go}, ${G().players[o].name} went out`:go];};
+const fin=(g,st,i)=>g.mode==="classic"&&st.ph[i]===10;
+const missed=e=>!!e&&!e.done&&!!e.man;
+const pp=(i,e,ph)=>`<div class="pp"><button class="mk" id="d${i}" data-a="mk" data-v="${i},1" aria-pressed="${e.done}" aria-label="Phase ${ph} made">✓ Phase ${ph}</button><button class="mx" id="x${i}" data-a="mk" data-v="${i},0" aria-pressed="${missed(e)}" aria-label="Phase ${ph} missed">✗</button></div>`;
+function game(){
+  const g=G(),k=roundIx(),st=replay(g,k),r=ranks(st),d=draft(),D=g.track?dealer(g,k):-1,[m,ft]=footText();
+  return `<div class="head">${U.edit?`<button class="ib" data-a="editoff" aria-label="Stop correcting">${X_}</button>`:`<button class="ib" data-a="tab" data-v="home" aria-label="Save and go home">${BACK}</button>`}<div>${U.edit?"Correct round":"Round"} ${k+1}${U.edit?"":`<br><button id="clock" data-a="pause" aria-label="Game time, tap to pause or continue">${clockText(g)}</button>`}</div>${U.edit?`<span class="ib"></span>`:`<button class="ib" data-a="sheet" data-v="opts" aria-label="Game options">${MORE}</button>`}</div>
+  ${U.edit?"":liveStrip(g,k)}
+  ${g.players.map((p,i)=>{const e=d[i],ph=Math.min(10,st.ph[i]+1); if(!e) return U.edit?"":`<div class="pl"><div class="nm">${esc(p.name)}</div><span class="dim sm">Joins in round ${p.join.k+1}</span></div>`;
+   return `<div class="pl" style="--c:${COL[p.pl]}"><div class="top"><div class="grow"><span class="nm cut">${esc(p.name)}</span><div class="row" style="gap:8px"><b style="white-space:nowrap">${fin(g,st,i)?"Phase 10 done":`Phase ${ph}`}</b>${D===i?`<span class="tag">Dealer</span>`:""}</div><div class="dim sm">${fin(g,st,i)?"Go out to win":esc(g.phases[ph-1])}</div><div class="dim sm">${plural(st.tot[i],"point")}${k?`, ${nth(r.rank[i])}`:""}</div></div>
+   <div class="ctl">${g.mode==="shared"?"":fin(g,st,i)?`<div class="fin">All 10 phases done</div>`:pp(i,e,ph)}<div class="step"><button data-a="nud" data-v="${i},-5" aria-label="${esc(p.name)}, minus 5">−</button><input id="s${i}" class="${e.pts%5?"odd":""}" data-pts="${i}" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="–" aria-label="Points for ${esc(p.name)}" value="${e.pts??""}"><button data-a="nud" data-v="${i},5" aria-label="${esc(p.name)}, plus 5">+</button></div></div></div>${steps(st.ph[i],p.pl)}</div>`}).join("")}
+  ${U.edit?"":`<button class="btn ghost" style="margin-top:18px" data-a="sheet" data-v="join">Add a player</button>`}
+  <div class="bar"><button id="foot" class="btn pri ${m?"wait":""}" data-a="submit">${ft}</button></div>`;
+}
+// Refresh one row in place, so the keyboard and scroll position stay put
+function patch(i,typing){
+  const e=draft()[i],b=$("#d"+i),[m,ft]=footText(); if(!typing) $("#s"+i).value=e.pts??""; $("#s"+i).classList.toggle("odd",!!(e.pts%5)); if(b){ b.setAttribute("aria-pressed",e.done); $("#x"+i).setAttribute("aria-pressed",missed(e)); }
+  $("#foot").textContent=ft; $("#foot").classList.toggle("wait",!!m); save();
+}
+// 0 points means the hand is empty, so the phase counts as done by itself
+// Under 50 = phase made for sure: a player who never laid down still holds 10 cards, and 10 cards are worth at least 50.
+// 50 or more can't be told apart, so it waits for a tap. A tap always wins over the automatic tick.
+function setPts(e,v){ e.pts=v==null?null:Math.max(0,Math.min(999,v)); if(e.pts!=null&&e.pts<50){ if(!e.done&&(!e.man||e.pts===0)) e.done=e.auto=true; } else if(e.auto) e.done=e.auto=false; }
+
+// ───────── Results ─────────
+const CX={l:34,r:320,t:14,b:206};
+function chart(g,pin){
+  const st=replay(g),h=st.hist,R=g.rounds.length,mx=Math.max(50,...st.tot),sz=[25,50,100,200,250,500].find(s=>mx/s<=5)||1000,top=Math.ceil(mx/sz)*sz,k=pin??U.scrub??R,from=g.players.map(p=>p.join?Math.min(R,p.join.k):0);
+  const X=i=>CX.l+i/R*(CX.r-CX.l),Y=v=>CX.b-v/top*(CX.b-CX.t); let grid="";
+  for(let v=0;v<=top;v+=sz) grid+=`<line x1="${CX.l}" x2="${CX.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#30353a"/><text x="${CX.l-7}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+  const tick=Math.ceil(R/7); for(let i=0;i<=R;i+=tick) grid+=`<text x="${X(i)}" y="225" text-anchor="middle">${i}</text>`;
+  return `<svg viewBox="0 0 330 230" width="100%" style="touch-action:pan-y" data-chart="1" role="img" aria-label="Running total by round. Full numbers are in the scorecard below."><g font-size="11.500" fill="#a3a8ad">${grid}</g><line x1="${X(k)}" x2="${X(k)}" y1="${CX.t}" y2="${CX.b}" stroke="#f5f5f2" stroke-opacity=".5"/>
+  ${g.players.map((p,i)=>`<path d="M${h.map((s,j)=>j<from[i]?"":X(j).toFixed(1)+" "+Y(s.tot[i]).toFixed(1)).filter(Boolean).join("L")}" fill="none" stroke="${COL[p.pl]}" stroke-width="2" stroke-linejoin="round"/>`).join("")}
+  ${g.players.map((p,i)=>k<from[i]?"":`<circle cx="${X(k)}" cy="${Y(h[k].tot[i])}" r="4.500" fill="${COL[p.pl]}" stroke="#111315" stroke-width="2"/>`).join("")}</svg>
+  <b class="sm">${k?"After round "+k:"Start"}</b><div class="lg">${ranks(h[k]).order.filter(i=>k>=from[i]).map(i=>`<div class="row sm" style="gap:8px"><i style="background:${COL[g.players[i].pl]}"></i><span class="grow cut">${esc(g.players[i].name)}</span><b>${h[k].tot[i]}</b></div>`).join("")}</div>`;
+}
+// Podium: winner in the middle on the tallest block, 2nd on the left, 3rd on the right
+const PODH=[150,108,78];
+function podSlots(g,st){ const r=ranks(st),top=r.order.slice(0,3); return (top.length>2?[top[1],top[0],top[2]]:[top[1],top[0]]).map(i=>({i,pl:r.order.indexOf(i),rank:r.rank[i]})); }
+function podium(g,st){
+  return `<div class="pod" role="img" aria-label="Podium: ${podSlots(g,st).slice().sort((a,b)=>a.pl-b.pl).map(s=>`${nth(s.rank)} ${esc(g.players[s.i].name)}, ${st.tot[s.i]} points`).join("; ")}">${podSlots(g,st).map(s=>{const p=g.players[s.i];
+    return `<div class="pc${s.pl?"":" win"}" style="--c:${COL[p.pl]};--d:${(2-s.pl)*120}ms"><b class="cut">${esc(p.name)}</b><span class="dim sm">${st.tot[s.i]} points</span><div class="pbk" style="height:${PODH[s.pl]}px"><span>${s.rank}</span><em>${st.ph[s.i]} of 10 phases</em></div></div>`}).join("")}</div>`;
+}
+function result(){
+  const g=G(),st=replay(g),w=winners(g),i0=w[0],rm=roundMs(g),ok=rm.map((t,k)=>[t,k+1]).filter(x=>x[0]!=null).sort((a,b)=>a[0]-b[0]),R=g.rounds.length;
+  return `<div class="head"><button class="ib" data-a="tab" data-v="home" aria-label="Home">${BACK}</button><div class="dim" style="font-size:14px;font-weight:500;letter-spacing:0">${day(g.start,{day:"numeric",month:"long",year:"numeric"})}</div><button class="ib" data-a="sheet" data-v="ropts" aria-label="Game options">${MORE}</button></div>
+  <h1 style="font-size:clamp(40px,13vw,58px);line-height:1;letter-spacing:-.05em;margin:26px 0 0;overflow-wrap:anywhere">${esc(names(w.map(i=>g.players[i].name)))} ${w.length>1?"tie!":"wins!"}</h1>${g.players.length>1?podium(g,st):stairs(st.ph[i0],g.players[i0].pl)}
+  <div class="facts dim sm"><span><b>${hms(elapsed(g))}</b>total time</span><span><b>${R}</b>${R===1?"round":"rounds"}</span><span><b>${st.tot[i0]}</b>winning score</span></div>
+  ${ok.length>1?`<p class="dim sm">Average round ${hms(ok.reduce((a,x)=>a+x[0],0)/ok.length)}. Fastest was round ${ok[0][1]} (${hms(ok[0][0])}), longest was round ${ok.at(-1)[1]} (${hms(ok.at(-1)[0])}).</p>`:""}
+  <h2>Standings</h2>${standRows(g,roasts(g))}
+  ${(aw=>aw.length?`<h2>Game awards</h2><div class="aw">${aw.map(x=>`<div style="--c:${COL[g.players[x.i].pl]}"><b>${x.t}</b><span class="sm">${esc(g.players[x.i].name)}</span><span class="dim sm">${x.c}</span></div>`).join("")}</div>`:"")(awards(g,st))}
+  <button class="btn pri" style="margin-top:22px" data-a="share">Share the full result as a photo</button><button class="btn" data-a="again" data-v="${g.id}">Play again, same players</button>
+  ${R?`<h2>Score by round</h2><p class="dim sm" style="margin-bottom:12px">Lower is better. Slide across the chart to see any round.</p><div id="chart">${chart(g)}</div>
+  <h2>Scorecard</h2><div class="tbl"><table><tr><th>Round</th>${g.players.map(p=>`<th>${esc(p.name)}</th>`).join("")}<th>Time</th></tr>${g.rounds.map((r,k)=>`<tr><td>${k+1}</td>${r.map((e,i)=>`<td>${e?e.pts+(st.hist[k+1].ph[i]>st.hist[k].ph[i]?" ✓":""):"–"}</td>`).join("")}<td class="dim">${rm[k]==null?"–":hms(rm[k])}</td></tr>`).join("")}<tr><td><b>Total</b></td>${st.tot.map(t=>`<td><b>${t}</b></td>`).join("")}<td><b>${hms(elapsed(g))}</b></td></tr></table></div><p class="dim sm" style="margin:8px 0 18px">✓ means the phase was completed that round.${g.players.some(p=>p.join&&p.join.pts)?" Totals include starting points of players who joined late.":""}</p>
+  <h2>Round by round</h2><p class="dim sm" style="margin-bottom:6px">Tap a round to see how it was scored.</p>${roundDetail(g,st,rm)}
+  <button class="btn" style="margin-top:18px" data-a="sheet" data-v="rounds">Fix a score</button>`:""}`;
+}
+// Round by round: tap a round to see who dealt, each player's phase, made or missed, points, total and place after it
+// One line a round: every player's points with ✓ (phase made) or ✗ (missed), in seat order
+const rline=(g,st,k)=>`<span class="rl">${g.rounds[k].map((e,i)=>e?`<span><i style="background:${COL[g.players[i].pl]}"></i>${esc(g.players[i].name)} <b>${e.pts}</b>${g.mode==="classic"&&st.hist[k].ph[i]<10?(st.hist[k+1].ph[i]>st.hist[k].ph[i]?`<em class="ok">✓</em>`:`<em>✗</em>`):""}</span>`:"").join("")}</span>`;
+function roundDetail(g,st,rm){
+  return g.rounds.map((r,k)=>{ const LT=liveTitles(g,k+1).out,R=ranks(st.hist[k+1]),D=g.track?dealer(g,k):-1,out=r.map((e,i)=>e&&e.pts===0?g.players[i].name:null).filter(Boolean);
+    return `<details class="rd"><summary><span class="row"><b>Round ${k+1}</b><span class="dim sm grow cut">${out.length?esc(names(out))+" went out":"Nobody went out"}</span><span class="dim sm">${rm[k]==null?"":hms(rm[k])}</span><span class="pm" aria-hidden="true"></span></span>${rline(g,st,k)}</summary>
+    ${D>=0?`<p class="dim sm" style="padding-top:6px">${esc(g.players[D].name)} dealt</p>`:""}<div class="rows">${R.order.filter(i=>r[i]).map(i=>{ const on=Math.min(10,st.hist[k].ph[i]+1),made=st.hist[k+1].ph[i]>st.hist[k].ph[i];
+      return `<div><span class="grow"><b class="cut">${esc(g.players[i].name)}</b><span class="dim sm cut">${g.mode==="classic"&&st.hist[k].ph[i]===10?"Phase 10 already done, going for the win":`Phase ${on}${g.mode==="classic"?(made?", made it ✓":", missed"):""} · ${esc(g.phases[on-1])}`}</span>${LT[i]?`<span class="sm" style="display:block;margin-top:2px"><b>${esc(LT[i].t)}</b> <span class="dim">${esc(LT[i].c)}</span></span>`:""}</span><span style="text-align:right;white-space:nowrap"><b>+${r[i].pts}</b><br><span class="dim sm">${st.hist[k+1].tot[i]} total, ${nth(R.rank[i])}</span></span></div>`; }).join("")}</div></details>`; }).join("");
+}
+// Game awards, only when they really happened: Comeback (climbed 2+ places), Unstoppable (3+ phases made in a row,
+// Classic), Empty hand (went out 2+ times), Metronome (most even scorer, 3+ rounds)
+function awards(g,st){
+  const n=g.players.length,R=g.rounds.length,F=ranks(st).rank,out=[]; if(R<2) return out;
+  let cb=null,un=null,eh=null,me=null,bh=null,sk=null;
+  g.players.forEach((p,i)=>{ const e=g.rounds.map(r=>r[i]),pts=e.filter(Boolean).map(x=>x.pts);
+    let worst=0; for(let k=1;k<=R;k++) if(e[k-1]) worst=Math.max(worst,ranks(st.hist[k]).rank[i]);
+    if(worst-F[i]>=2&&(!cb||worst-F[i]>cb.d)) cb={i,d:worst-F[i],a:worst};
+    if(g.mode==="classic"){ let run=0,top=0; e.forEach((x,k)=>{ if(!x) return; run=st.hist[k+1].ph[i]>st.hist[k].ph[i]?run+1:0; top=Math.max(top,run); }); if(top>=3&&(!un||top>un.v)) un={i,v:top}; }
+    const z=pts.filter(x=>x===0).length; if(z>=2&&(!eh||z>eh.v)) eh={i,v:z};
+    const mx=Math.max(0,...pts); if(!bh||mx>bh.v) bh={i,v:mx};
+    if(g.mode==="classic"){ let run=0; e.forEach((x,k)=>{ if(!x||st.hist[k].ph[i]>=10) return; run=st.hist[k+1].ph[i]>st.hist[k].ph[i]?0:run+1; if(run>=3&&(!sk||run>sk.v)) sk={i,v:run,p:st.hist[k].ph[i]+1}; }); }
+    if(pts.length>=3){ const m=pts.reduce((a,b)=>a+b,0)/pts.length,sd=Math.sqrt(pts.reduce((a,b)=>a+(b-m)**2,0)/pts.length); if(!me||sd<me.sd) me={i,sd,m}; } });
+  // Several funny versions of each award; the game's id picks one, so each game reads differently
+  let seed=[...(g.id+"aw")].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+  const say=(i,list,vals)=>{ seed=(seed*1103515245+12345)>>>0; const [t,c]=list[(seed>>>8)%list.length]; const fx=s=>s.replace(/\{(\w)\}/g,(_,k)=>vals[k]); out.push({i,t:fx(t),c:fx(c)}); };
+  if(cb) say(cb.i,[["Comeback","From {a} to {b}. Nobody saw it coming."],["Plot Twist","Was {a}. Finished {b}. Rude."],["Rise from the Ashes","{a} to {b}. Somebody call a film crew."],["Not Done Yet","Climbed from {a} to {b}. Never give up."],["Glow Up","Started the climb at {a}. Ended {b}."],...XA.cb],{a:nth(cb.a),b:nth(F[cb.i])});
+  if(un) say(un.i,[["Unstoppable","{v} phases in a row. Show-off."],["On Fire","{v} straight phases. Someone call the fire brigade."],["Hot Streak","{v} in a row. The deck was rigged. Probably."],["Speed Run","{v} phases back to back. Any% world record."],["Cheat Code","{v} phases without missing. Suspicious."],...XA.un],{v:un.v});
+  if(eh) say(eh.i,[["Empty Hand","Went out {v} times. Cards fear them."],["Houdini","Vanished {v} times. Zero points left behind."],["Card Allergy","Got rid of everything {v} times."],["Gone Again","Out first {v} times. Bye."],["Clean Sweep","{v} empty hands. Very tidy."],...XA.eh],{v:eh.v});
+  if(me&&n>1) say(me.i,[["Metronome","About {m} points every round. Tick tock."],["Captain Consistent","Around {m} a round. Like clockwork."],["Steady Hands","Always about {m}. Boring, but steady."],["Same Again","About {m} every single round. Copy, paste."],["Cruise Control","Locked in at about {m} a round."],...XA.me],{m:Math.round(me.m)});
+  if(bh&&bh.v>=50) say(bh.i,[["Heaviest Hand","Held {v} points in one round. Arms of steel."],["Card Hoarder","{v} points in a single round. Kept them all."],["Ouch Award","One round, {v} points. We felt that."],["Pack Mule","Carried {v} points in one go."],...XA.bh],{v:bh.v});
+  if(sk&&sk.v>=3) say(sk.i,[["Long Stay","Stuck on phase {p} for {v} rounds. Moved in."],["Phase {p} Fan Club","{v} rounds there. President for life."],["Groundhog Day","Phase {p}, {v} rounds in a row."],["Parking Ticket","Parked on phase {p} for {v} rounds."],...XA.sk],{p:sk.p,v:sk.v});  return out;
+}
+// The picture to share: the whole result page as one tall photo (drawn as SVG, saved as PNG)
+function makePoster(){
+  const g=G(),id=g.id,st=replay(g),r=ranks(st),w=winners(g),n=g.players.length,R=g.rounds.length,fun=roasts(g),rm=roundMs(g),L=20,W=540,E=W-L,c0=COL[g.players[w[0]].pl]; poster=null;
+  let y=0,o=""; const DIM="#a3a8ad",LINE="#30353a";
+  const T=(x,yy,t,size,{b=400,f="#f5f5f2",a="start",ls=0}={})=>o+=`<text x="${x}" y="${yy}" font-size="${size}" font-weight="${b}" fill="${f}" text-anchor="${a}" letter-spacing="${ls}">${esc(t)}</text>`;
+  const rule=yy=>o+=`<rect x="${L}" y="${yy}" width="${E-L}" height="1" fill="${LINE}"/>`, H2=t=>{y+=52;T(L,y,t,21,{b:800,ls:-.5});y+=12;};
+  const title=names(w.map(i=>g.players[i].name))+(w.length>1?" tie!":" wins!");
+  T(L,40,"Phase 10 Scorer",15,{b:700}); T(E,40,day(g.start,{day:"numeric",month:"long",year:"numeric"}),15,{f:DIM,a:"end"});
+  T(L,110,title,Math.min(58,880/title.length),{b:800,ls:-2}); y=150;
+  // Podium, same as the result page: 2nd · 1st · 3rd
+  { const sl=podSlots(g,st),wd=s=>s.pl?150:180,tw=sl.reduce((a,s)=>a+wd(s),0)+(sl.length-1)*10,base=y+214; let x=L+(E-L-tw)/2;
+    sl.forEach(s=>{ const p=g.players[s.i],h=PODH[s.pl],w0=wd(s),cx=x+w0/2,top=base-h,cut=t=>t.length>14?t.slice(0,13)+"…":t;
+      T(cx,top-30,cut(p.name),s.pl?16:18,{b:800,a:"middle"}); T(cx,top-11,`${st.tot[s.i]} points`,13.5,{f:DIM,a:"middle"});
+      o+=`<path d="M${x} ${base}V${top+10}q0-10 10-10h${w0-20}q10 0 10 10V${base}z" fill="${COL[p.pl]}"/>`;
+      T(cx,top+(s.pl?52:62),s.rank,s.pl?40:54,{b:850,f:"#0c0e10",a:"middle"}); if(!s.pl) T(cx,base-14,`${st.ph[s.i]} of 10 phases`,13,{b:650,f:"#0c0e10",a:"middle"});
+      x+=w0+10; }); o+=`<rect x="${L}" y="${base}" width="${E-L}" height="2" fill="${LINE}"/>`; y=base+52; }
+  [[hms(elapsed(g)),"total time"],[R,R===1?"round":"rounds"],[st.tot[w[0]],"winning score"]].forEach((f,i)=>{T(L+i*170,y,f[0],26,{b:800,ls:-.5});T(L+i*170,y+21,f[1],14,{f:DIM});}); y+=21;
+  const ok=rm.map((t,k)=>[t,k+1]).filter(x=>x[0]!=null).sort((a,b)=>a[0]-b[0]);
+  if(ok.length>1){ y+=32; T(L,y,`Fastest: round ${ok[0][1]} (${hms(ok[0][0])}). Longest: round ${ok.at(-1)[1]} (${hms(ok.at(-1)[0])}).`,14,{f:DIM}); }
+  H2("Standings");
+  r.order.forEach(i=>{const p=g.players[i]; T(L,y+28,r.rank[i],17,{b:800,f:DIM}); T(L+34,y+28,p.name,19,{b:750}); T(E,y+28,st.tot[i],19,{b:750,a:"end"});
+    T(L+34,y+50,fun[i].t,14.500,{b:700}); T(L+34,y+70,fun[i].c,14,{f:DIM}); T(L+34,y+90,`${st.ph[i]} of 10 phases`+(p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""),13.500,{f:DIM});
+    for(let k=0;k<10;k++) o+=`<rect x="${L+34+k*46.900}" y="${y+101}" width="43" height="4" rx="2" fill="${k<st.ph[i]?COL[p.pl]:"#272b2f"}"/>`; y+=118; rule(y); });
+  const aw=awards(g,st);
+  if(aw.length){ H2("Game awards"); aw.forEach(x=>{ o+=`<rect x="${L}" y="${y+12}" width="4" height="44" rx="2" fill="${COL[g.players[x.i].pl]}"/>`; T(L+16,y+28,`${x.t}: ${g.players[x.i].name}`,16,{b:750}); T(L+16,y+50,x.c,14,{f:DIM}); y+=60; }); }
+  if(R){
+    H2("Score by round"); T(L,y+12,"Lower is better",14,{f:DIM}); y+=22;
+    const c=chart(g,R); o+=c.slice(0,c.indexOf("</svg>")+6).replace('width="100%"',`x="${L}" y="${y}" width="500" height="348"`); y+=356;
+    r.order.forEach((i,k)=>{const x=L+(k%2)*260,yy=y+16+Math.floor(k/2)*26; o+=`<rect x="${x}" y="${yy-7}" width="16" height="4" rx="2" fill="${COL[g.players[i].pl]}"/>`; T(x+25,yy,g.players[i].name,14); T(x+236,yy,st.tot[i],14,{b:700,a:"end"});}); y+=Math.ceil(n/2)*26;
+    H2("Scorecard"); const cw=(E-L-52)/(n+1),X=i=>L+52+(i+1)*cw,fs=n>6?11:n>4?12.500:14, fit=t=>{const m=Math.max(3,Math.floor((cw-5)/(fs*.62)));return t.length>m?t.slice(0,m-1)+"…":t;};
+    const line=(a,opt)=>{ a.forEach((t,i)=>T(i?X(i-1):L,y+22,t,fs,{...opt,...(i?{a:"end"}:{}),...(i===0||i===n+1?{f:DIM}:{})})); y+=33; rule(y); };
+    line(["Round",...g.players.map(p=>fit(p.name)),"Time"],{b:700});
+    g.rounds.forEach((q,k)=>line([k+1,...q.map((e,i)=>e?e.pts+(st.hist[k+1].ph[i]>st.hist[k].ph[i]?" ✓":""):"–"),rm[k]==null?"–":hms(rm[k])],{}));
+    line(["Total",...st.tot,hms(elapsed(g))],{b:800}); y+=24; T(L,y,"✓ means the phase was completed that round.",13,{f:DIM});
+  }
+  const H=Math.ceil(y+36), s=`<svg xmlns="http://www.w3.org/2000/svg" width="${W*2}" height="${H*2}" viewBox="0 0 ${W} ${H}" font-family="-apple-system,system-ui,'Segoe UI',sans-serif"><rect width="${W}" height="${H}" fill="#111315"/>${o}</svg>`;
+  const im=new Image(); im.onload=()=>{const c=document.createElement("canvas");c.width=W*2;c.height=H*2;c.getContext("2d").drawImage(im,0,0,W*2,H*2);c.toBlob(b=>{if(b&&U.gid===id) poster={id,b}},"image/png")}; im.onerror=()=>toast("The picture could not be made"); im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s);
+}
+async function giveFile(blob,name,title){
+  const f=new File([blob],name,{type:blob.type});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f],title}); return true; }catch(e){ if(e.name==="AbortError") return false; } }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),9000); return true;
+}
+
+// ───────── Pop-up sheets ─────────
+const shHead=(t,sub="")=>`<div class="row"><h2>${t}</h2><button class="ib" data-a="close" aria-label="Close">${X_}</button></div>${sub?`<p class="dim sm">${sub}</p>`:""}`;
+const li=(a,v,t,cls="")=>`<button class="${cls}" style="font-weight:600" data-a="${a}" data-v="${v}">${t}</button>`, rows=h=>`<div class="rows">${h}</div>`;
+const SH={
+  help(){ return shHead("Phases")+rows(G().phases.map((p,i)=>`<div style="min-height:44px;padding:8px 0"><b style="width:24px">${i+1}</b>${esc(p)}</div>`).join(""))+`<h2 style="margin:26px 0 4px">Card points</h2>`+rows(POINTS.map(p=>`<div style="min-height:44px;padding:8px 0"><span class="grow">${p[0]}</span><b>${p[1]}</b></div>`).join("")); },
+  opts(){ const g=G(); return shHead("Game options")+rows(li("sheet","help","Phases and card points")+li("sheet","join","Add a player")+(g.rounds.length?li("undo","",`Undo round ${g.rounds.length}`)+li("sheet","rounds","Correct a round"):"")+li("pause","",g.paused?"Continue the timer":"Pause the timer")+li("sheet","dealer",g.track?"Change the dealer":"Track the dealer")+li("sheet","people","Rename players")+(g.rounds.length?li("sheet","endq","End game now"):"")+li("sheet","delq","Delete this game","bad")); },
+  ropts(){ const g=G(); return shHead("Game options")+rows((g.rounds.length?li("sheet","rounds","Fix a score"):"")+(g.ended?li("reopen","","Keep playing this game"):"")+(g.hidden?li("unhide","","Show it on the home screen again"):li("sheet","delq","Delete this game","bad"))+li("sheet","delf","Delete forever, from history and stats too","bad")); },
+  dealer(){ const g=G(),D=dealer(g); return shHead("Who deals this round?","After this, whoever scores the most points in a round deals the next one.")+rows(g.players.map((p,i)=>g.draft[i]?li("deal",i,`<span class="grow">${esc(p.name)}</span>${g.track&&D===i?`<span class="tag">Dealer</span>`:""}`):"").join("")+(g.track?li("deal",-1,"Don't track the dealer"):"")); },
+  rounds(){ const g=G(),st=replay(g); return shHead("Correct a round","Tap a round to correct it. Other rounds stay as they are.")+rows(g.rounds.map((r,k)=>`<button data-a="fix" data-v="${k}"><span class="grow"><b>Round ${k+1}</b>${rline(g,st,k)}</span><span class="dim">›</span></button>`).reverse().join("")); },
+  people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
+  player(x){ const p=S.players.find(q=>q.id===x.id); x.name??=p?.name??"";
+    return shHead(p?"Edit player":"Add a player")+`<input class="txt" style="margin-top:12px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p><button class="btn pri" data-a="savep">${p?"Save":"Add player"}</button>${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
+  join(x){ const g=G(),st=replay(g),rest=S.players.filter(p=>!g.players.some(q=>q.id===p.id)),sh=g.mode==="shared"; x.name??=""; x.ph??=sh?g.rounds.length+1:1; x.pts??=0;
+    if(g.players.length>=MAXP) return shHead("Add a player")+`<p class="dim">This game already has ${MAXP} players.</p>`;
+    return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<input class="txt" style="margin-top:14px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}">
+    ${rest.length?`<div class="chips" style="margin-top:10px">${rest.map(p=>`<button data-a="jname" data-v="${p.id}" aria-pressed="${x.name===p.name}">${esc(p.name)}</button>`).join("")}</div>`:""}<p class="bad sm" style="padding-top:4px" role="alert">${x.err||""}</p>
+    <div class="row" style="align-items:flex-start"><div class="grow"><span class="lab">${sh?"Phase":"Starts on phase"}</span>${sh?`<b>${x.ph}, same as everyone</b>`:`<div class="step"><button data-a="jph" data-v="-1" aria-label="Phase down">−</button><input value="${x.ph}" readonly tabindex="-1" aria-label="Starting phase"><button data-a="jph" data-v="1" aria-label="Phase up">+</button></div>`}</div><div class="grow"><span class="lab">Starts with points</span><div class="step"><button data-a="jpt" data-v="-5" aria-label="Minus 5 points">−</button><input id="jpts" inputmode="numeric" maxlength="4" value="${x.pts}" aria-label="Starting points"><button data-a="jpt" data-v="5" aria-label="Plus 5 points">+</button></div></div></div>
+    ${g.rounds.length?`<div class="chips" style="margin:12px 0 20px"><button data-a="jlast" aria-pressed="false">Same as last place: Phase ${Math.min(10,st.ph[ranks(st).order.at(-1)]+1)}, ${st.tot[ranks(st).order.at(-1)]} points</button></div>`:`<div style="height:20px"></div>`}<button class="btn pri" data-a="joinok">Join the game</button>`; },
+  menu(){ return shHead("Settings")+rows(li("sheet","people","Players")+li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">Games are kept only on this device. A backup is a file you can store or move to another phone.</p>`; },
+  ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p><button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
+};
+const ask=o=>openSheet("ask",o);
+const nameErr=(n,id)=>!n?"Enter a name":S.players.some(p=>p.id!==id&&p.name.toLowerCase()===n.toLowerCase())?"That name is already used":"";
+function newPlayer(name){ const p={id:uid(),name,pl:free(S.players.map(q=>q.pl),S.players.length%8)}; S.players.push(p); return p; }
+
+// ───────── Actions ─────────
+const redraw=()=>{save();render();};
+const A={
+  close:closeSheet, tab:v=>go(v), sheet(v){
+    if(v==="endq") return ask({title:"End the game now?",text:"The player with the most phases wins. Fewer points breaks a tie.",yes:"End game",fn(){const g=G();g.ended=true;stopClock(g);g.draft=newLine(g);save();go("result");}});
+    // A FINISHED game is only taken off the home screen: history and stats keep it, with its date, times and every round
+    if(v==="delq"&&finished(G())) return ask({title:"Delete this game?",text:"It leaves the home screen. History and stats keep it, with its date, times and every round.",yes:"Delete game",bad:true,fn(){G().hidden=true;save();go("history",{gid:null});toast("Kept in history and stats");}});
+    if(v==="delq") return ask({title:"Delete this game?",text:"It isn't finished, so all its rounds are removed. This can't be undone.",yes:"Delete game",bad:true,fn(){S.games=S.games.filter(g=>g.id!==U.gid);save();go("home",{gid:null});}});
+    if(v==="delf") return ask({title:"Delete forever?",text:"The game is removed from history and stats too. This can't be undone.",yes:"Delete forever",bad:true,fn(){S.games=S.games.filter(g=>g.id!==U.gid);save();go("history",{gid:null});}});
+    openSheet(v); },
+  yes(){ const f=U.sheet.fn; U.sheet=null; drawSheet(); f(); },
+  new(){ const l=byDate([...S.games])[0],sel=l?l.players.map(p=>p.id).filter(id=>S.players.some(p=>p.id===id)):[]; U.setup={sel,track:true,first:sel[0]??null,mode:"classic",set:"std",phases:[...STD]}; go("setup"); if(!S.players.length) openSheet("player"); },
+  pick(v){ const u=U.setup,s=u.sel,k=s.indexOf(v); if(k>=0)s.splice(k,1); else if(s.length>=MAXP) return toast(`Up to ${MAXP} players`); else s.push(v); if(!s.includes(u.first)) u.first=s[0]??null; render(); },
+  first(v){ U.setup.track=!!v; if(v) U.setup.first=v; render(); }, mode(v){ U.setup.mode=v; render(); }, more(){ U.setup.more=!U.setup.more; render(); },
+  set(v){ const u=U.setup; if(v==="std") u.phases=[...STD]; if(v==="mix"){ const a=[...STD]; for(let i=9;i;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} u.phases=a; } u.set=v; render(); },
+  start(){ const u=U.setup,used=[]; if(u.sel.length<2) return toast("Choose at least 2 players"); const ps=u.sel.map(id=>{const p=S.players.find(q=>q.id===id),pl=free(used,p.pl);used.push(pl);return {id,name:p.name,pl};});
+    begin(ps,{mode:u.mode,phases:u.phases.map((p,i)=>p.trim()||STD[i]),track:u.track,first:Math.max(0,u.sel.indexOf(u.first))}); },
+  again(v){ const g=S.games.find(x=>x.id===v); begin(g.players.map(({id,name,pl})=>({id,name,pl})),{mode:g.mode,phases:[...g.phases],track:g.track,first:dealer(g)}); },
+  resume:v=>go("game",{gid:v}), open:v=>go("result",{gid:v}),
+  // ✓ or ✗; tapping the one already picked clears it again
+  mk(v){ const [i,x]=v.split(",").map(Number),e=draft()[i],on=x?e.done:missed(e); e.auto=false;
+    if(on){ e.done=false; e.man=false; } else { e.done=!!x; e.man=true; } if(!e.done&&e.pts===0) e.pts=null; patch(i); },
+  nud(v){ const [i,d]=v.split(",").map(Number),e=draft()[i]; setPts(e,(e.pts||0)+d); patch(i); },
+  pause(){ const g=G(); if(g.paused) runClock(g); else g.paused=Date.now(); save(); U.sheet?closeSheet():$("#clock").textContent=clockText(g); },
+  submit(){
+    const d=draft(),bad=(i,t)=>{const s=$("#s"+i);s.scrollIntoView({block:"center"});s.focus({preventScroll:true});toast(t);};
+    const zs=zeros(); if(zs.length>1) return bad(zs[1],`${names(zs.map(i=>G().players[i].name))} ${zs.length>2?"all":"both"} have 0. Only the player who went out has 0, so fix the ${zs.length>2?"others":"other score"}`);
+    const b=blanks(),o=outBlank();
+    if(b.length>1) return bad(b[0],`Only the player who went out can be left blank. Add scores for ${names(b.map(i=>G().players[i].name))}`);
+    if(b.length&&o<0) return bad(b[0],`Add a score for ${G().players[b[0]].name}`);
+    if(o>=0) setPts(d[o],0);   // the one blank = went out: 0 points, phase made
+    const f5=d.findIndex(e=>e&&e.pts%5); if(f5>=0) return bad(f5,"Card points always end in 0 or 5");
+    const u=undecided(); if(u.length) return bad(u[0],`Tap ✓ or ✗ for ${names(u.map(i=>G().players[i].name))}. At 50 or more the score can't tell`);
+    if(noOut()) return bad(d.findIndex(e=>e),"Nobody has 0 points. The round ends when someone goes out, so give that player 0");
+    const put=U.edit?saveFix:saveRound;
+    d.some(e=>e&&e.pts===0)?put():ask({title:"Nobody has 0 points",text:"A round normally ends when one player has no cards left. Save it anyway?",yes:"Save anyway",no:"Go back",fn:put});
+  },
+  undo(){ const g=G(),k=g.rounds.length-1; g.draft=g.rounds.pop(); g.rt.pop(); for(const x in g.ov) if(+x>k) delete g.ov[x]; if(g.endAt) runClock(g); save(); go("game"); toast(`Round ${k+1} is open again`); },
+  reopen(){ const g=G(); g.ended=false; g.hidden=false; runClock(g); save(); go("game"); },
+  unhide(){ G().hidden=false; save(); closeSheet(); toast("Back on the home screen"); },
+  sf(v){ const [k,x]=v.split(":"); U.sf[k]=x; render(); }, pbo(v){ U.sf.open[v]=!U.sf.open[v]; render(); },
+  fix(k){ const d=structuredClone(G().rounds[+k]); d.forEach(e=>{ if(e) e.man=true; }); go("game",{edit:{k:+k,draft:d}}); }, editoff(){ go(finished(G())?"result":"game"); },
+  deal(v){ const g=G(); g.track=+v>=0; if(g.track) g.ov[g.rounds.length]=+v; save(); closeSheet(); },
+  editp(v){ openSheet("player",{id:v}); },
+  savep(){ const x=U.sheet,n=x.name.trim(); if(x.err=nameErr(n,x.id)) return drawSheet();
+    if(x.id){ S.players.find(q=>q.id===x.id).name=n; S.games.forEach(g=>g.players.forEach(q=>{ if(q.id===x.id) q.name=n; })); }
+    else { const p=newPlayer(n),u=U.setup; if(u&&u.sel.length<MAXP){ u.sel.push(p.id); u.first??=p.id; } }
+    save(); closeSheet(); if(U.view==="result") makePoster(); },
+  delp(){ const id=U.sheet.id; ask({title:"Remove this player?",text:"Past games keep their name and scores.",yes:"Remove",bad:true,fn(){ S.players=S.players.filter(p=>p.id!==id); const u=U.setup; if(u){ u.sel=u.sel.filter(x=>x!==id); if(u.first===id) u.first=u.sel[0]??null; } redraw(); }}); },
+  jname(v){ U.sheet.name=S.players.find(p=>p.id===v).name; U.sheet.err=""; drawSheet(); },
+  jph(v){ const x=U.sheet; x.ph=Math.max(1,Math.min(10,x.ph+ +v)); drawSheet(); }, jpt(v){ const x=U.sheet; x.pts=Math.max(0,Math.min(9999,x.pts+ +v)); drawSheet(); },
+  jlast(){ const st=replay(G()),i=ranks(st).order.at(-1),x=U.sheet; if(G().mode!=="shared") x.ph=Math.min(10,st.ph[i]+1); x.pts=st.tot[i]; drawSheet(); },
+  joinok(){ const g=G(),x=U.sheet,n=x.name.trim(); let p=S.players.find(q=>q.name.toLowerCase()===n.toLowerCase());
+    x.err=!n?"Enter a name":p&&g.players.some(q=>q.id===p.id)?`${esc(p.name)} is already playing`:x.pts%5?"Points must end in 0 or 5":""; if(x.err) return drawSheet();
+    p??=newPlayer(n); g.players.push({id:p.id,name:p.name,pl:free(g.players.map(q=>q.pl),p.pl),join:{k:g.rounds.length,t:Date.now(),ph:x.ph,pts:x.pts}}); g.rounds.forEach(r=>r.push(null)); g.draft.push(blank());
+    save(); closeSheet(); toast(`${p.name} joined in round ${g.rounds.length+1}`); },
+  share(){ if(!poster||poster.id!==U.gid) return toast("Making the picture, tap again in a second"); giveFile(poster.b,`Phase 10 ${new Date(G().start).toISOString().slice(0,10)}.png`,"Phase 10 result"); },
+  async backup(){ if(await giveFile(new Blob([JSON.stringify(S)],{type:"application/json"}),`phase-10-scorer-${new Date().toISOString().slice(0,10)}.json`,"Phase 10 Scorer backup")) toast("Backup ready"); },
+  restore(){ const f=document.createElement("input"); f.type="file"; f.accept=".json,application/json"; f.onchange=async()=>{ try{ const d=clean(JSON.parse(await f.files[0].text())); ask({title:"Replace everything on this device?",text:`The backup has ${plural(d.games.length,"game")} and ${plural(d.players.length,"player")}. It replaces what is saved here now.`,yes:"Replace",fn(){ S=d; save(); go("home",{gid:null}); toast("Backup restored"); }}); }catch(e){ toast("That file isn't a Phase 10 Scorer backup"); } }; f.click(); }
+};
+function begin(ps,o){ const g={id:uid(),start:Date.now(),endAt:null,ended:false,paused:null,off:0,...o,players:ps,ov:{},rounds:[],rt:[],draft:ps.map(blank)}; S.games.push(g); save(); go("game",{gid:g.id}); }
+function saveRound(){
+  const g=G(); if(g.paused) runClock(g); g.rounds.push(g.draft); g.rt.push(elapsed(g)); g.draft=newLine(g); const over=finished(g); if(over) stopClock(g); save(); go(over?"result":"game");
+  toast(over?"Game over":`Round ${g.rounds.length} saved`,"Undo",()=>{ if(S.games.includes(g)){ U.gid=g.id; A.undo(); } });
+}
+function saveFix(){
+  const g=G(),{k,draft:d}=U.edit,t={...g,rounds:g.rounds.map((r,i)=>i===k?d:r)},o=replay(t).overAt,cut=o!=null?g.rounds.length-o:0;
+  const put=()=>{ const was=!!g.endAt; g.rounds=t.rounds; if(cut>0){ g.rounds=g.rounds.slice(0,o); g.rt=g.rt.slice(0,o); g.draft=newLine(g); }
+    const over=finished(g); if(over){ if(!was) stopClock(g); if(cut>0&&g.rt[o-1]!=null) g.endAt=g.start+g.off+g.rt[o-1]; } else if(was) runClock(g);
+    save(); go(over?"result":"game"); toast(`Round ${k+1} corrected`); };
+  cut>0?ask({title:`This ends the game in round ${o}`,text:`Someone now completes Phase 10 there, so the ${plural(cut,"round")} after it will be removed.`,yes:"Save and remove",bad:true,no:"Go back",fn:put}):put();
+}
+
+document.addEventListener("click",ev=>{ if(ev.target.id==="sheet") return closeSheet(); const b=ev.target.closest("[data-a]"); if(b&&!b.disabled) A[b.dataset.a](b.dataset.v); });
+document.addEventListener("input",ev=>{
+  const t=ev.target;
+  if(t.dataset.pts){ const i=+t.dataset.pts; t.value=t.value.replace(/\D/g,""); setPts(draft()[i],t.value===""?null:+t.value); patch(i,true); }
+  if(t.id==="pname"){ U.sheet.name=t.value; U.sheet.err=""; const a=$("#sheet [role=alert]"); if(a) a.textContent=""; } if(t.id==="jpts"){ t.value=t.value.replace(/\D/g,""); U.sheet.pts=+t.value; }
+  if(t.dataset.ph) U.setup.phases[+t.dataset.ph]=t.value;
+});
+document.addEventListener("keydown",ev=>{ if(ev.key==="Escape"&&U.sheet) closeSheet(); if(ev.key==="Enter"){ if(ev.target.id==="pname") A[U.sheet.t==="join"?"joinok":"savep"](); else if(ev.target.dataset.pts) ev.target.blur(); } });
+function scrub(ev){ const c=ev.target.closest&&ev.target.closest("[data-chart]"); if(!c||(ev.type==="pointermove"&&ev.pointerType!=="mouse"&&!ev.pressure)) return;
+  const b=c.getBoundingClientRect(),R=G().rounds.length,x=(ev.clientX-b.left)/b.width*330,k=Math.max(0,Math.min(R,Math.round((x-CX.l)/(CX.r-CX.l)*R))); if(k!==U.scrub){ U.scrub=k; $("#chart").innerHTML=chart(G()); } }
+document.addEventListener("pointerdown",scrub); document.addEventListener("pointermove",scrub);
+go("home");
+if("serviceWorker" in navigator&&location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
