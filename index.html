@@ -68,7 +68,7 @@ h2.mo{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--d
 .btn:not(.pri):not(.ghost){background:var(--s1);border:1px solid var(--line)}
 .logo{display:block;width:calc(100% + 24px);margin:26px -12px 0;height:auto;aspect-ratio:960/630}
 .home h1{font-size:clamp(38px,12.4vw,54px);line-height:1;letter-spacing:-.045em;text-align:center;margin:2px 0 24px;white-space:nowrap}.home h1 span{color:var(--gold)}
-nav{border-top:0;position:relative}nav::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:2px;background:var(--ring);opacity:.55}nav [aria-current]{box-shadow:none;color:var(--gold)}
+nav{border-top:0;position:relative}nav::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:var(--line)}nav [aria-current]{box-shadow:none;color:var(--gold)}
 .lc{border:1px solid var(--line);border-top:3px solid var(--c);background:linear-gradient(180deg,color-mix(in srgb,var(--c) 20%,var(--s1)),var(--s1) 60%)}
 .mc{width:34px;height:46px;border-radius:7px;border:2.5px solid #fff;background:linear-gradient(160deg,var(--c),color-mix(in srgb,var(--c) 55%,#000));display:grid;place-items:center;font-size:19px;font-weight:850;letter-spacing:-.05em;transform:rotate(-7deg);text-shadow:0 1px 2px #0009;box-shadow:0 0 14px -3px var(--c)}
 .pl{background:var(--s1);border:1px solid var(--line);border-left:4px solid var(--c,var(--line));border-radius:18px;padding:14px 12px;margin:12px -8px 0}.pl .step{background:var(--bg)}
@@ -85,6 +85,8 @@ nav{border-top:0;position:relative}nav::before{content:"";position:absolute;left
 .grip{width:44px;height:44px;margin-left:-11px;display:grid;place-items:center;flex:none;color:var(--dim);touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .dragging{-webkit-user-select:none;user-select:none}.dragging>*{transition:transform .18s}.dragging>.held{transition:none;position:relative;z-index:2;background:var(--s2);border-radius:14px;border-color:transparent;box-shadow:0 0 0 2px #fff,0 0 28px -2px #1f7bff}.held .grip{color:#fff;cursor:grabbing}
 .names{max-height:206px;overflow-y:auto;overscroll-behavior:contain}.names button{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* players list, kept compact for long lists */
+.ppl>*{min-height:0;padding:9px 0;font-size:13px;line-height:1.35}.ppl .grow>b:first-child{font-size:17px;line-height:1.25}.ppl .ti{color:var(--gold)}.wr{text-align:right;flex:none}.wr b{display:block;font-size:18px;line-height:1.25}
 /* AW: two small quiet buttons, no animation */
 .awr{display:flex;align-items:center}.awr .grow{padding-right:10px}.awt{display:block;margin-top:6px;color:var(--dim)}
 .awc{width:46px;height:44px;display:grid;place-items:center;flex:none}.awc span{width:38px;height:28px;border-radius:8px;border:1px solid #6b7690;display:grid;place-items:center;font-size:13px;font-weight:650}
