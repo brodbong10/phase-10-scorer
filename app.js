@@ -212,8 +212,8 @@ function history(){
     out+=`<div class="hg"><button class="grow" data-a="open" data-v="${g.id}"><b class="cut" style="display:block">${esc(names(w.map(i=>g.players[i].name)))} ${w.length>1?"tied":"won"}</b>
       <span class="dim sm" style="display:block">${day(g.start,{weekday:"short",day:"numeric",month:"short"})}${g.nt?"":`, ${clockAt(g.start)} to ${clockAt(end)}, ${hms(elapsed(g))}`}</span>
       <span class="dim sm" style="display:block">${MODES[g.mode][0]}, ${plural(g.rounds.length,"round")}, winning score ${st.tot[w[0]]}</span>
-      <span class="dim sm cut" style="display:block">${esc(g.players.map(p=>p.name).join(", "))}</span></button><button class="ib lk" data-a="lock" data-v="${g.id}" aria-pressed="${!!g.lock}" aria-label="${g.lock?"Locked. Unlock this game":"Lock this game"}">${g.lock?LOCKED:UNLOCKED}</button>${g.lock?"":`<button class="ib bad" data-a="delg" data-v="${g.id}" aria-label="Delete this game">${TRASH}</button>`}</div>`; });
-  return `<h1>History</h1><p class="dim sm">${plural(a.length,"finished game")}. Tap one to see every round. A locked game can't be deleted.</p>${out}</div>${add}<button class="btn" data-a="astext" data-v="all">Share all games as text</button>${tabs()}`;
+      <span class="dim sm cut" style="display:block">${esc(g.players.map(p=>p.name).join(", "))}</span></button><button class="ib lk" data-a="astext" data-v="${g.id}" aria-label="Share this game as text">${SHARE}</button><button class="ib lk" data-a="lock" data-v="${g.id}" aria-pressed="${!!g.lock}" aria-label="${g.lock?"Locked. Unlock this game":"Lock this game"}">${g.lock?LOCKED:UNLOCKED}</button>${g.lock?"":`<button class="ib bad" data-a="delg" data-v="${g.id}" aria-label="Delete this game">${TRASH}</button>`}</div>`; });
+  return `<h1>History</h1><p class="dim sm">${plural(a.length,"finished game")}. Tap one to see every round. A locked game can't be deleted.</p>${out}</div>${add}${tabs()}`;
 }
 // Stats over every finished game (deleted-from-home games included), with date and mode filters. One card a player:
 // wins, win rate, average score, average phases, best (lowest) score, games, and a phase breakdown:
@@ -291,6 +291,7 @@ const joinT=x=>{ const t=parseInt(x.p.id.slice(0,-5),36),a=t>17e11&&t<=Date.now(
 // The year only shows when it is not this year
 const joined=t=>day(t,{day:"numeric",month:"short",...(new Date(t).getFullYear()===new Date().getFullYear()?{}:{year:"numeric"})});
 const longDay=t=>day(t,{day:"numeric",month:"short",year:"numeric"});
+const SHARE=svg("M12 15V3.500M8 7l4-4 4 4M6 11.500V20h12v-8.500");
 const LOCKED=svg("M6 11h12v9H6zM8.5 11V8a3.500 3.500 0 0 1 7 0v3"), UNLOCKED=svg("M6 11h12v9H6zM8.5 11V7a3.500 3.500 0 0 1 6.800-1.200");
 const TRASH=svg("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5");
 // In each class: highest % of rounds won first, then the better rank, then A to Z
@@ -504,7 +505,7 @@ const SH={
     <div class="row" style="align-items:flex-start"><div class="grow"><span class="lab">${sh?"Phase":"Starts on phase"}</span>${sh?`<b>${x.ph}, same as everyone</b>`:`<div class="step"><button data-a="jph" data-v="-1" aria-label="Phase down">−</button><input value="${x.ph}" readonly tabindex="-1" aria-label="Starting phase"><button data-a="jph" data-v="1" aria-label="Phase up">+</button></div>`}</div><div class="grow"><span class="lab">Starts with points</span><div class="step"><button data-a="jpt" data-v="-5" aria-label="Minus 5 points">−</button><input id="jpts" inputmode="numeric" maxlength="4" value="${x.pts}" aria-label="Starting points"><button data-a="jpt" data-v="5" aria-label="Plus 5 points">+</button></div></div></div>
     ${g.rounds.length?`<div class="chips" style="margin:12px 0 20px"><button data-a="jlast" aria-pressed="false">Same as last place: Phase ${Math.min(10,st.ph[ranks(st).order.at(-1)]+1)}, ${st.tot[ranks(st).order.at(-1)]} points</button></div>`:`<div style="height:20px"></div>`}<button class="btn pri" data-a="joinok">Join the game</button>`; },
   past(){ return shHead("Add games from text","Paste the text of one game, or of many. You see the details before anything is saved.")+`<textarea class="txt" id="pgame" rows="5" style="margin-top:12px;resize:none" aria-label="Text of the games" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert"></p><button class="btn pri" data-a="pastok">Check the text</button>`; },
-  astext(x){ return shHead(x.v==="all"?"All games as text":"This game as text","Send it to a friend. In their app: History, then Add games from text. Names and ranking come along.")+`<textarea class="txt" id="gtext" rows="6" readonly style="margin:12px 0 16px;resize:none;font-size:16px" aria-label="Game text">${esc(textOf(x.v))}</textarea><button class="btn pri" data-a="copyt">Copy</button>${navigator.share?`<button class="btn" data-a="sendt">Share</button>`:""}`; },
+  astext(x){ return shHead("This game as text","Send it to a friend. In their app: History, then Add games from text. Names and ranking come along.")+`<textarea class="txt" id="gtext" rows="6" readonly style="margin:12px 0 16px;resize:none;font-size:16px" aria-label="Game text">${esc(gameText(S.games.find(g=>g.id===x.v)))}</textarea><button class="btn pri" data-a="copyt">Copy</button>${navigator.share?`<button class="btn" data-a="sendt">Share</button>`:""}`; },
   menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">Games are kept only on this device. A backup is a file you can store or move to another phone.</p>`; },
   ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p><button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
 };
@@ -617,7 +618,6 @@ function gameText(g){
   return ["P10",`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`,g.players.map(p=>p.name).join(","),...g.rounds.map(r=>r.map(e=>e?e.pts+(e.done?"v":"x")+(e.aw?"a"+e.aw:""):"-").join(" ")),
     "i:"+g.id,...(g.nt?[]:["t:"+[p2(d.getHours())+p2(d.getMinutes()),sec(elapsed(g)),...g.rounds.map((_,k)=>sec(g.rt[k]))].join(",")]),...(g.mode==="shared"?["m:shared"]:[]),...(c.some(x=>x!=="-")?["c:"+c.join("")]:[]),...J].join("|");
 }
-const textOf=v=>(v==="all"?done().reverse():S.games.filter(g=>g.id===v)).map(gameText).join("\n\n");
 const sig=x=>x.players.map(p=>key(p.name))+"|"+x.rounds.map(r=>r.map(e=>e?e.pts:"")).join("|"), haveGame=g=>S.games.some(x=>x.id===g.id||sig(x)===sig(g));
 function readGame(t){
   const no=m=>{ throw new Error(m); },all=t.split("|").map(s=>s.trim()).filter(Boolean),X=all.slice(3).filter(s=>/^[itmcj]:/.test(s)),a=[...all.slice(0,3),...all.slice(3).filter(s=>!X.includes(s))],x=k=>X.find(s=>s[0]===k)?.slice(2);
