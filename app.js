@@ -10,7 +10,7 @@ const MAXP = 8, COL = ["#338ced","#e76624","#00a888","#d28e05","#e24d8b","#0aac2
 
 // ───────── Saved data ─────────
 // game.players[i].join = {k,t,ph,pts}: joined before round k+1, at time t, on phase ph, with pts points
-// rounds[k][i] = {pts,done,auto,man,aw} (aw: 1 = first AW card used, 2 = second, 3 = both) or null when that player had not joined yet · rt[k] = game clock when round k+1 ended
+// rounds[k][i] = {pts,done,auto,man,aw} (aw: 1 = first AW used, 2 = second, 3 = both) or null when that player had not joined yet · rt[k] = game clock when round k+1 ended
 const KEY = "phase10scorer.v1";
 let S = {v:2,players:[],games:[]}, STORE_OK = true;
 try { const t = localStorage.getItem(KEY); if (t) S = clean(JSON.parse(t)); } catch (e) {
@@ -271,9 +271,9 @@ const footText=()=>{const b=blanks(),o=outBlank(),go=U.edit?"Save correction":`F
 const fin=(g,st,i)=>g.mode==="classic"&&st.ph[i]===10;
 const missed=e=>!!e&&!e.done&&!!e.man;
 const pp=(i,e,ph)=>`<div class="pp"><button class="mk" id="d${i}" data-a="mk" data-v="${i},1" aria-pressed="${e.done}" aria-label="Phase ${ph} made">✓ Phase ${ph}</button><button class="mx" id="x${i}" data-a="mk" data-v="${i},0" aria-pressed="${missed(e)}" aria-label="Phase ${ph} missed">✗</button></div>`;
-// House rule: two AWs per player per round. Each card flips over when it is used; tapping it again takes it back
-const awUsed=e=>e&&e.aw?(e.aw===3?2:1):0, awText=e=>["2 AWs left","1 AW left","Out of AWs"][awUsed(e)];
-const awRow=(i,e,name,bar)=>`<div class="awr${awUsed(e)===2?" out":""}" id="aw${i}"><div class="grow">${bar}<span class="awt sm" role="status">${awText(e)}</span></div>${[1,2].map(b=>`<button class="awc" data-a="aw" data-v="${i},${b}" aria-pressed="${!!((e.aw||0)&b)}" aria-label="${esc(name)}, AW ${b} used"><span class="awi"><span class="awf">AW</span><span class="awb">AW</span></span></button>`).join("")}</div>`;
+// House rule: two AWs per player per round. A used one is crossed out; tapping it again takes it back
+const awUsed=e=>e&&e.aw?(e.aw===3?2:1):0, awText=e=>["2 AWs left","1 AW left","No AWs left"][awUsed(e)];
+const awRow=(i,e,name,bar)=>`<div class="awr" id="aw${i}"><div class="grow">${bar}<span class="awt sm" role="status">${awText(e)}</span></div>${[1,2].map(b=>`<button class="awc" data-a="aw" data-v="${i},${b}" aria-pressed="${!!((e.aw||0)&b)}" aria-label="${esc(name)}, AW ${b} used"><span>AW</span></button>`).join("")}</div>`;
 function game(){
   const g=G(),k=roundIx(),st=replay(g,k),r=ranks(st),d=draft(),D=g.track?dealer(g,k):-1,[m,ft]=footText();
   return `<div class="head">${U.edit?`<button class="ib" data-a="editoff" aria-label="Stop correcting">${X_}</button>`:`<button class="ib" data-a="tab" data-v="home" aria-label="Save and go home">${BACK}</button>`}<div>${U.edit?"Correct round":"Round"} ${k+1}${U.edit?"":`<br><button id="clock" data-a="pause" aria-label="Game time, tap to pause or continue">${clockText(g)}</button>`}</div>${U.edit?`<span class="ib"></span>`:`<button class="ib" data-a="sheet" data-v="opts" aria-label="Game options">${MORE}</button>`}</div>
@@ -455,8 +455,7 @@ const A={
   mk(v){ const [i,x]=v.split(",").map(Number),e=draft()[i],on=x?e.done:missed(e); e.auto=false;
     if(on){ e.done=false; e.man=false; } else { e.done=!!x; e.man=true; } if(!e.done&&e.pts===0) e.pts=null; patch(i); },
   aw(v){ const [i,b]=v.split(",").map(Number),e=draft()[i],row=$("#aw"+i),on=!((e.aw||0)&b); e.aw=(e.aw||0)^b; save();
-    row.querySelector(`[data-v="${v}"]`).setAttribute("aria-pressed",on); row.querySelector(".awt").textContent=awText(e); row.classList.toggle("out",e.aw===3);
-    const pl=row.parentElement; pl.querySelector(".shout")?.remove(); if(on){ const s=document.createElement("div"); s.className="shout"; s.setAttribute("aria-hidden","true"); s.textContent=e.aw===3?"LAST AW!":"AW!"; pl.append(s); setTimeout(()=>s.remove(),950); } },
+    row.querySelector(`[data-v="${v}"]`).setAttribute("aria-pressed",on); row.querySelector(".awt").textContent=awText(e); },
   nud(v){ const [i,d]=v.split(",").map(Number),e=draft()[i]; setPts(e,(e.pts||0)+d); patch(i); },
   pause(){ const g=G(); if(g.paused) runClock(g); else g.paused=Date.now(); save(); U.sheet?closeSheet():$("#clock").textContent=clockText(g); },
   submit(){
