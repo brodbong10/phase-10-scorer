@@ -145,7 +145,7 @@ function liveTitles(g,k){
 const cl10=(g,st,i)=>g.mode==="classic"&&st.ph[i]===10;
 function liveStrip(g,k){
   const {R,st,act,out}=liveTitles(g,k);
-  return `<div class="lb" aria-label="Standings">${act.map(i=>{const p=g.players[i],t=out[i];return `<div class="lc" style="--c:${COL[p.pl]}"><div class="row"><b class="sm" style="color:var(--c)">${k?nth(R.rank[i]):"–"}</b><span class="dim sm">${cl10(g,st,i)?"10 done":`Phase ${t.ph}`}</span></div><b class="cut lnm">${esc(p.name)}</b><b class="lpt">${st.tot[i]}</b><b class="sm lt">${esc(t.t)}</b><span class="dim sm lcm">${esc(t.c)}</span></div>`}).join("")}</div>`;
+  return `<div class="lb" aria-label="Standings">${act.map(i=>{const p=g.players[i],t=out[i];return `<div class="lc" style="--c:${COL[p.pl]}"><div class="row"><b class="sm" style="color:var(--c)">${k?nth(R.rank[i]):"–"}</b><span class="dim sm">${cl10(g,st,i)?"10 done":`Phase ${t.ph}`}</span></div><b class="cut lnm">${esc(p.name)}</b><div class="row"><b class="lpt">${st.tot[i]}</b><b class="mc" aria-hidden="true">${cl10(g,st,i)?"✓":t.ph}</b></div><b class="sm lt">${esc(t.t)}</b><span class="dim sm lcm">${esc(t.c)}</span></div>`}).join("")}</div>`;
 }
 
 // ───────── Screen state ─────────
@@ -180,11 +180,11 @@ const byDate=a=>a.sort((x,y)=>y.start-x.start), done=()=>byDate(S.games.filter(f
 const day=(t,o={day:"numeric",month:"short"})=>new Date(t).toLocaleDateString("en-GB",o), clockAt=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 function home(){
   const last=done().find(g=>!g.hidden);   // a deleted game leaves home, but stays in history and stats
-  return `<div class="home"><div class="row" style="justify-content:flex-end;height:0"><button class="ib" style="margin-top:44px" data-a="sheet" data-v="menu" aria-label="Settings and backup">${MORE}</button></div><h1>Phase 10<br>Scorer</h1></div>${stairs(10)}
+  return `<div class="home"><div class="row" style="justify-content:flex-end;height:0"><button class="ib" style="margin-top:44px;position:relative;z-index:1" data-a="sheet" data-v="menu" aria-label="Settings and backup">${MORE}</button></div><img class="logo" src="logo.webp" width="960" height="630" alt=""><h1>Phase <span>10</span> Scorer</h1></div>
   ${STORE_OK?"":`<p class="bad" style="margin-bottom:14px">This browser is blocking saved data, so games will be lost when you close it.</p>`}
   <button class="btn pri" data-a="new">New game</button>
   ${live().map(g=>`<button class="btn" data-a="resume" data-v="${g.id}">Continue round ${g.rounds.length+1}<span class="dim sm cut" style="font-weight:500">${esc(names(g.players.map(p=>p.name)))}</span></button>`).join("")}
-  ${last?`<h2>Last game</h2>${standRows(last)}<div style="margin-top:18px"><button class="btn" data-a="open" data-v="${last.id}">See the results</button><button class="btn" data-a="again" data-v="${last.id}">Play again</button></div>`:""}${tabs()}`;
+  ${last?`<div class="clip"><h2>Last game</h2>${standRows(last)}</div><div style="margin-top:18px"><button class="btn" data-a="open" data-v="${last.id}">See the results</button><button class="btn" data-a="again" data-v="${last.id}">Play again</button></div>`:""}${tabs()}`;
 }
 function standRows(g,fun){
   const st=replay(g),r=ranks(st);
@@ -274,7 +274,7 @@ function game(){
   return `<div class="head">${U.edit?`<button class="ib" data-a="editoff" aria-label="Stop correcting">${X_}</button>`:`<button class="ib" data-a="tab" data-v="home" aria-label="Save and go home">${BACK}</button>`}<div>${U.edit?"Correct round":"Round"} ${k+1}${U.edit?"":`<br><button id="clock" data-a="pause" aria-label="Game time, tap to pause or continue">${clockText(g)}</button>`}</div>${U.edit?`<span class="ib"></span>`:`<button class="ib" data-a="sheet" data-v="opts" aria-label="Game options">${MORE}</button>`}</div>
   ${U.edit?"":liveStrip(g,k)}
   ${g.players.map((p,i)=>{const e=d[i],ph=Math.min(10,st.ph[i]+1); if(!e) return U.edit?"":`<div class="pl"><div class="nm">${esc(p.name)}</div><span class="dim sm">Joins in round ${p.join.k+1}</span></div>`;
-   return `<div class="pl" style="--c:${COL[p.pl]}"><div class="top"><div class="grow"><span class="nm cut">${esc(p.name)}</span><div class="row" style="gap:8px"><b style="white-space:nowrap">${fin(g,st,i)?"Phase 10 done":`Phase ${ph}`}</b>${D===i?`<span class="tag">Dealer</span>`:""}</div><div class="dim sm">${fin(g,st,i)?"Go out to win":esc(g.phases[ph-1])}</div><div class="dim sm">${plural(st.tot[i],"point")}${k?`, ${nth(r.rank[i])}`:""}</div></div>
+   return `<div class="pl" style="--c:${COL[p.pl]}"><div class="top"><div class="grow"><span class="nm cut">${esc(p.name)}</span><div class="row" style="gap:2px 8px;flex-wrap:wrap"><b style="white-space:nowrap">${fin(g,st,i)?"Phase 10 done":`Phase ${ph}`}</b>${D===i?`<span class="tag">Dealer</span>`:""}</div><div class="dim sm">${fin(g,st,i)?"Go out to win":esc(g.phases[ph-1])}</div><div class="dim sm">${plural(st.tot[i],"point")}${k?`, ${nth(r.rank[i])}`:""}</div></div>
    <div class="ctl">${g.mode==="shared"?"":fin(g,st,i)?`<div class="fin">All 10 phases done</div>`:pp(i,e,ph)}<div class="step"><button data-a="nud" data-v="${i},-5" aria-label="${esc(p.name)}, minus 5">−</button><input id="s${i}" class="${e.pts%5?"odd":""}" data-pts="${i}" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="–" aria-label="Points for ${esc(p.name)}" value="${e.pts??""}"><button data-a="nud" data-v="${i},5" aria-label="${esc(p.name)}, plus 5">+</button></div></div></div>${steps(st.ph[i],p.pl)}</div>`}).join("")}
   ${U.edit?"":`<button class="btn ghost" style="margin-top:18px" data-a="sheet" data-v="join">Add a player</button>`}
   <div class="bar"><button id="foot" class="btn pri ${m?"wait":""}" data-a="submit">${ft}</button></div>`;
@@ -294,11 +294,11 @@ const CX={l:34,r:320,t:14,b:206};
 function chart(g,pin){
   const st=replay(g),h=st.hist,R=g.rounds.length,mx=Math.max(50,...st.tot),sz=[25,50,100,200,250,500].find(s=>mx/s<=5)||1000,top=Math.ceil(mx/sz)*sz,k=pin??U.scrub??R,from=g.players.map(p=>p.join?Math.min(R,p.join.k):0);
   const X=i=>CX.l+i/R*(CX.r-CX.l),Y=v=>CX.b-v/top*(CX.b-CX.t); let grid="";
-  for(let v=0;v<=top;v+=sz) grid+=`<line x1="${CX.l}" x2="${CX.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#30353a"/><text x="${CX.l-7}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+  for(let v=0;v<=top;v+=sz) grid+=`<line x1="${CX.l}" x2="${CX.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2b3550"/><text x="${CX.l-7}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
   const tick=Math.ceil(R/7); for(let i=0;i<=R;i+=tick) grid+=`<text x="${X(i)}" y="225" text-anchor="middle">${i}</text>`;
-  return `<svg viewBox="0 0 330 230" width="100%" style="touch-action:pan-y" data-chart="1" role="img" aria-label="Running total by round. Full numbers are in the scorecard below."><g font-size="11.500" fill="#a3a8ad">${grid}</g><line x1="${X(k)}" x2="${X(k)}" y1="${CX.t}" y2="${CX.b}" stroke="#f5f5f2" stroke-opacity=".5"/>
+  return `<svg viewBox="0 0 330 230" width="100%" style="touch-action:pan-y" data-chart="1" role="img" aria-label="Running total by round. Full numbers are in the scorecard below."><g font-size="11.500" fill="#a9b3c9">${grid}</g><line x1="${X(k)}" x2="${X(k)}" y1="${CX.t}" y2="${CX.b}" stroke="#ffffff" stroke-opacity=".5"/>
   ${g.players.map((p,i)=>`<path d="M${h.map((s,j)=>j<from[i]?"":X(j).toFixed(1)+" "+Y(s.tot[i]).toFixed(1)).filter(Boolean).join("L")}" fill="none" stroke="${COL[p.pl]}" stroke-width="2" stroke-linejoin="round"/>`).join("")}
-  ${g.players.map((p,i)=>k<from[i]?"":`<circle cx="${X(k)}" cy="${Y(h[k].tot[i])}" r="4.500" fill="${COL[p.pl]}" stroke="#111315" stroke-width="2"/>`).join("")}</svg>
+  ${g.players.map((p,i)=>k<from[i]?"":`<circle cx="${X(k)}" cy="${Y(h[k].tot[i])}" r="4.500" fill="${COL[p.pl]}" stroke="#000" stroke-width="2"/>`).join("")}</svg>
   <b class="sm">${k?"After round "+k:"Start"}</b><div class="lg">${ranks(h[k]).order.filter(i=>k>=from[i]).map(i=>`<div class="row sm" style="gap:8px"><i style="background:${COL[g.players[i].pl]}"></i><span class="grow cut">${esc(g.players[i].name)}</span><b>${h[k].tot[i]}</b></div>`).join("")}</div>`;
 }
 // Podium: winner in the middle on the tallest block, 2nd on the left, 3rd on the right
@@ -311,10 +311,10 @@ function podium(g,st){
 function result(){
   const g=G(),st=replay(g),w=winners(g),i0=w[0],rm=roundMs(g),ok=rm.map((t,k)=>[t,k+1]).filter(x=>x[0]!=null).sort((a,b)=>a[0]-b[0]),R=g.rounds.length;
   return `<div class="head"><button class="ib" data-a="tab" data-v="home" aria-label="Home">${BACK}</button><div class="dim" style="font-size:14px;font-weight:500;letter-spacing:0">${day(g.start,{day:"numeric",month:"long",year:"numeric"})}</div><button class="ib" data-a="sheet" data-v="ropts" aria-label="Game options">${MORE}</button></div>
-  <h1 style="font-size:clamp(40px,13vw,58px);line-height:1;letter-spacing:-.05em;margin:26px 0 0;overflow-wrap:anywhere">${esc(names(w.map(i=>g.players[i].name)))} ${w.length>1?"tie!":"wins!"}</h1>${g.players.length>1?podium(g,st):stairs(st.ph[i0],g.players[i0].pl)}
+  <h1 class="wins" style="font-size:clamp(40px,13vw,58px);line-height:1;letter-spacing:-.05em;margin:26px 0 0;overflow-wrap:anywhere">${esc(names(w.map(i=>g.players[i].name)))} ${w.length>1?"tie!":"wins!"}</h1>${g.players.length>1?podium(g,st):stairs(st.ph[i0],g.players[i0].pl)}
   <div class="facts dim sm"><span><b>${hms(elapsed(g))}</b>total time</span><span><b>${R}</b>${R===1?"round":"rounds"}</span><span><b>${st.tot[i0]}</b>winning score</span></div>
   ${ok.length>1?`<p class="dim sm">Average round ${hms(ok.reduce((a,x)=>a+x[0],0)/ok.length)}. Fastest was round ${ok[0][1]} (${hms(ok[0][0])}), longest was round ${ok.at(-1)[1]} (${hms(ok.at(-1)[0])}).</p>`:""}
-  <h2>Standings</h2>${standRows(g,roasts(g))}
+  <div class="clip"><h2>Standings</h2>${standRows(g,roasts(g))}</div>
   ${(aw=>aw.length?`<h2>Game awards</h2><div class="aw">${aw.map(x=>`<div style="--c:${COL[g.players[x.i].pl]}"><b>${x.t}</b><span class="sm">${esc(g.players[x.i].name)}</span><span class="dim sm">${x.c}</span></div>`).join("")}</div>`:"")(awards(g,st))}
   <button class="btn pri" style="margin-top:22px" data-a="share">Share the full result as a photo</button><button class="btn" data-a="again" data-v="${g.id}">Play again, same players</button>
   ${R?`<h2>Score by round</h2><p class="dim sm" style="margin-bottom:12px">Lower is better. Slide across the chart to see any round.</p><div id="chart">${chart(g)}</div>
@@ -355,19 +355,22 @@ function awards(g,st){
   if(sk&&sk.v>=3) say(sk.i,[["Long Stay","Stuck on phase {p} for {v} rounds. Moved in."],["Phase {p} Fan Club","{v} rounds there. President for life."],["Groundhog Day","Phase {p}, {v} rounds in a row."],["Parking Ticket","Parked on phase {p} for {v} rounds."],...XA.sk],{p:sk.p,v:sk.v});  return out;
 }
 // The picture to share: the whole result page as one tall photo (drawn as SVG, saved as PNG)
-function makePoster(){
-  const g=G(),id=g.id,st=replay(g),r=ranks(st),w=winners(g),n=g.players.length,R=g.rounds.length,fun=roasts(g),rm=roundMs(g),L=20,W=540,E=W-L,c0=COL[g.players[w[0]].pl]; poster=null;
-  let y=0,o=""; const DIM="#a3a8ad",LINE="#30353a";
-  const T=(x,yy,t,size,{b=400,f="#f5f5f2",a="start",ls=0}={})=>o+=`<text x="${x}" y="${yy}" font-size="${size}" font-weight="${b}" fill="${f}" text-anchor="${a}" letter-spacing="${ls}">${esc(t)}</text>`;
+// The logo is painted on top of the share picture. Opened straight from a file, browsers block that, so it is left out there.
+const LOGO=new Image(); LOGO.src="logo.webp";
+async function makePoster(){
+  const g=G(),id=g.id,st=replay(g),r=ranks(st),w=winners(g),n=g.players.length,R=g.rounds.length,fun=roasts(g),rm=roundMs(g),L=20,W=540,E=W-L,GOLD="#ffc62e"; poster=null;
+  let lh=0; if(location.protocol.startsWith("http")) try{ await LOGO.decode(); lh=190; }catch(e){}
+  let y=0,o=""; const DIM="#a9b3c9",LINE="#2b3550";
+  const T=(x,yy,t,size,{b=400,f="#ffffff",a="start",ls=0}={})=>o+=`<text x="${x}" y="${yy}" font-size="${size}" font-weight="${b}" fill="${f}" text-anchor="${a}" letter-spacing="${ls}">${esc(t)}</text>`;
   const rule=yy=>o+=`<rect x="${L}" y="${yy}" width="${E-L}" height="1" fill="${LINE}"/>`, H2=t=>{y+=52;T(L,y,t,21,{b:800,ls:-.5});y+=12;};
   const title=names(w.map(i=>g.players[i].name))+(w.length>1?" tie!":" wins!");
   T(L,40,"Phase 10 Scorer",15,{b:700}); T(E,40,day(g.start,{day:"numeric",month:"long",year:"numeric"}),15,{f:DIM,a:"end"});
-  T(L,110,title,Math.min(58,880/title.length),{b:800,ls:-2}); y=150;
+  T(L,110,title,Math.min(58,880/title.length),{b:800,ls:-2,f:GOLD}); y=150;
   // Podium, same as the result page: 2nd · 1st · 3rd
   { const sl=podSlots(g,st),wd=s=>s.pl?150:180,tw=sl.reduce((a,s)=>a+wd(s),0)+(sl.length-1)*10,base=y+214; let x=L+(E-L-tw)/2;
     sl.forEach(s=>{ const p=g.players[s.i],h=PODH[s.pl],w0=wd(s),cx=x+w0/2,top=base-h,cut=t=>t.length>14?t.slice(0,13)+"…":t;
       T(cx,top-30,cut(p.name),s.pl?16:18,{b:800,a:"middle"}); T(cx,top-11,`${st.tot[s.i]} points`,13.5,{f:DIM,a:"middle"});
-      o+=`<path d="M${x} ${base}V${top+10}q0-10 10-10h${w0-20}q10 0 10 10V${base}z" fill="${COL[p.pl]}"/>`;
+      o+=`<path d="M${x} ${base}V${top+10}q0-10 10-10h${w0-20}q10 0 10 10V${base}z" fill="${COL[p.pl]}"${s.pl?"":` stroke="${GOLD}" stroke-width="3"`}/>`;
       T(cx,top+(s.pl?52:62),s.rank,s.pl?40:54,{b:850,f:"#0c0e10",a:"middle"}); if(!s.pl) T(cx,base-14,`${st.ph[s.i]} of 10 phases`,13,{b:650,f:"#0c0e10",a:"middle"});
       x+=w0+10; }); o+=`<rect x="${L}" y="${base}" width="${E-L}" height="2" fill="${LINE}"/>`; y=base+52; }
   [[hms(elapsed(g)),"total time"],[R,R===1?"round":"rounds"],[st.tot[w[0]],"winning score"]].forEach((f,i)=>{T(L+i*170,y,f[0],26,{b:800,ls:-.5});T(L+i*170,y+21,f[1],14,{f:DIM});}); y+=21;
@@ -376,7 +379,7 @@ function makePoster(){
   H2("Standings");
   r.order.forEach(i=>{const p=g.players[i]; T(L,y+28,r.rank[i],17,{b:800,f:DIM}); T(L+34,y+28,p.name,19,{b:750}); T(E,y+28,st.tot[i],19,{b:750,a:"end"});
     T(L+34,y+50,fun[i].t,14.500,{b:700}); T(L+34,y+70,fun[i].c,14,{f:DIM}); T(L+34,y+90,`${st.ph[i]} of 10 phases`+(p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""),13.500,{f:DIM});
-    for(let k=0;k<10;k++) o+=`<rect x="${L+34+k*46.900}" y="${y+101}" width="43" height="4" rx="2" fill="${k<st.ph[i]?COL[p.pl]:"#272b2f"}"/>`; y+=118; rule(y); });
+    for(let k=0;k<10;k++) o+=`<rect x="${L+34+k*46.900}" y="${y+101}" width="43" height="4" rx="2" fill="${k<st.ph[i]?COL[p.pl]:"#1b2338"}"/>`; y+=118; rule(y); });
   const aw=awards(g,st);
   if(aw.length){ H2("Game awards"); aw.forEach(x=>{ o+=`<rect x="${L}" y="${y+12}" width="4" height="44" rx="2" fill="${COL[g.players[x.i].pl]}"/>`; T(L+16,y+28,`${x.t}: ${g.players[x.i].name}`,16,{b:750}); T(L+16,y+50,x.c,14,{f:DIM}); y+=60; }); }
   if(R){
@@ -389,8 +392,8 @@ function makePoster(){
     g.rounds.forEach((q,k)=>line([k+1,...q.map((e,i)=>e?e.pts+(st.hist[k+1].ph[i]>st.hist[k].ph[i]?" ✓":""):"–"),rm[k]==null?"–":hms(rm[k])],{}));
     line(["Total",...st.tot,hms(elapsed(g))],{b:800}); y+=24; T(L,y,"✓ means the phase was completed that round.",13,{f:DIM});
   }
-  const H=Math.ceil(y+36), s=`<svg xmlns="http://www.w3.org/2000/svg" width="${W*2}" height="${H*2}" viewBox="0 0 ${W} ${H}" font-family="-apple-system,system-ui,'Segoe UI',sans-serif"><rect width="${W}" height="${H}" fill="#111315"/>${o}</svg>`;
-  const im=new Image(); im.onload=()=>{const c=document.createElement("canvas");c.width=W*2;c.height=H*2;c.getContext("2d").drawImage(im,0,0,W*2,H*2);c.toBlob(b=>{if(b&&U.gid===id) poster={id,b}},"image/png")}; im.onerror=()=>toast("The picture could not be made"); im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s);
+  const H=Math.ceil(y+36+lh), s=`<svg xmlns="http://www.w3.org/2000/svg" width="${W*2}" height="${H*2}" viewBox="0 0 ${W} ${H}" font-family="-apple-system,system-ui,'Segoe UI',sans-serif"><rect width="${W}" height="${H}" fill="#000"/><g transform="translate(0 ${lh})">${o}</g></svg>`;
+  const im=new Image(); im.onload=()=>{const c=document.createElement("canvas");c.width=W*2;c.height=H*2;const x=c.getContext("2d");x.drawImage(im,0,0,W*2,H*2);if(lh) x.drawImage(LOGO,W-274,16,548,360);c.toBlob(b=>{if(b&&U.gid===id) poster={id,b}},"image/png")}; im.onerror=()=>toast("The picture could not be made"); im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s);
 }
 async function giveFile(blob,name,title){
   const f=new File([blob],name,{type:blob.type});
