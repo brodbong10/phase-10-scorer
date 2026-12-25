@@ -165,7 +165,7 @@ const steps=(n,c)=>`<div class="steps" style="--c:${COL[c]}" aria-hidden="true">
 const stairs=(n,c)=>`<div class="stairs" ${c==null?"":`style="--c:${COL[c]}"`} aria-hidden="true">${Array.from({length:10},(_,k)=>`<i style="--k:${k+1}" class="${k<n?"on":""} ${c==null&&k===9?"hot":""}"></i>`).join("")}</div>`;
 
 function render(top){ $("#app").innerHTML={home,history,stats,players,setup,game,result}[U.view](); drawSheet(false); if(top) scrollTo(0,0); wake(U.view==="game"); }
-function go(view,extra={}){ Object.assign(U,{view,sheet:null,edit:null,scrub:null,bin:null},extra); render(true); if(view==="result") makePoster(); }
+function go(view,extra={}){ Object.assign(U,{view,sheet:null,edit:null,scrub:null,bin:null},extra); render(true); if(view==="result") makePoster(); if(view==="home") fresh(); }
 function openSheet(t,x={}){ $("#toast").hidden=true; U.sheet={t,...x}; drawSheet(true);
   // Adding a name: the box is ready to type in at once (user's wish, also when saved names are shown above it)
   (t==="player"&&!x.id?$("#pname"):t==="join"?$("#sheet input:not([readonly])"):$("#sheet .sh")).focus({preventScroll:true}); }
@@ -179,7 +179,18 @@ function toast(msg,label,fn){ clearTimeout(toastT); const t=$("#toast"); t.inner
   if(label) t.querySelector("button").onclick=()=>{t.hidden=true;fn();}; toastT=setTimeout(()=>t.hidden=true,label?6000:3000); }
 let wl=null;
 async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigator.wakeLock.request("screen"); wl.addEventListener("release",()=>wl=null); } else if(!on&&wl){ await wl.release(); wl=null; } }catch(e){} }
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden) wake(U.view==="game"); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(U.view==="game"); fresh(); } });
+// A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
+// It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
+const VER=49;   // the same number as in sw.js
+async function fresh(asked){
+  if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
+  let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
+  if(v<=VER) return asked&&toast(`You have the newest version, ${VER}`);
+  if(!asked&&(U.sheet||["game","setup"].includes(U.view)||document.hidden)) return;
+  try{ const k="p10s-tried",t=JSON.parse(sessionStorage.getItem(k)||"[]"); if(!asked&&t[0]===v&&Date.now()-t[1]<6e4) return; sessionStorage.setItem(k,JSON.stringify([v,Date.now()])); }catch(e){ if(!asked) return; }
+  location.reload();
+}
 setInterval(()=>{ const c=$("#clock"),g=G(); if(c&&g) c.textContent=clockText(g); },1000);
 const clockText=g=>g.paused?hms(elapsed(g))+" paused":hms(elapsed(g));
 
@@ -328,7 +339,7 @@ const seat=id=>S.players.findIndex(p=>p.id===id), GRIP=svg("M5 8h14M5 12h14M5 16
 function setup(){
   const u=U.setup,s=u.sel.sort((a,b)=>seat(a)-seat(b)),nm=id=>esc(S.players.find(p=>p.id===id).name);
   return `<div class="head"><button class="ib" data-a="tab" data-v="home" aria-label="Back">${BACK}</button><h1>New game</h1><span class="ib"></span></div>
-  <h2 style="margin-top:18px">Who's playing?</h2>${listed().length>1?`<p class="dim sm">Drag the lines to change the seat order.</p>`:""}<div class="rows" id="seats">${(F=>listed().map((p,i)=>{const k=s.indexOf(p.id);return `<div style="gap:4px"><button class="grip" data-id="${p.id}" aria-label="Move ${esc(p.name)}. Drag, or use the up and down arrow keys">${GRIP}</button><button class="pick" data-a="pick" data-v="${p.id}" aria-pressed="${k>=0}">${F(i,"f34")}<span class="grow cut">${esc(p.name)}</span><b>${k>=0?k+1:""}</b></button><button class="ib dim" data-a="editp" data-v="${p.id}" aria-label="Edit ${esc(p.name)}">${PEN}</button><button class="ib bad" data-a="offlist" data-v="${p.id}" aria-label="Take ${esc(p.name)} off this game">${TRASH}</button></div>`}).join(""))(facer(listed()))}</div>
+  <h2 style="margin-top:18px">Who's playing?</h2>${listed().length>1?`<p class="dim sm">Drag the lines to change the seat order.</p>`:""}<div class="rows" id="seats">${listed().map((p,i)=>{const k=s.indexOf(p.id);return `<div style="gap:4px"><button class="grip" data-id="${p.id}" aria-label="Move ${esc(p.name)}. Drag, or use the up and down arrow keys">${GRIP}</button>${camera(p)}<button class="pick" data-a="pick" data-v="${p.id}" aria-pressed="${k>=0}"><span class="grow cut">${esc(p.name)}</span><b>${k>=0?k+1:""}</b></button><button class="ib dim" data-a="editp" data-v="${p.id}" aria-label="Edit ${esc(p.name)}">${PEN}</button><button class="ib bad" data-a="offlist" data-v="${p.id}" aria-label="Take ${esc(p.name)} off this game">${TRASH}</button></div>`}).join("")}</div>
   <div class="chips" style="margin-top:14px"><button data-a="sheet" data-v="player">Add a player</button>${S.players.length?`<button data-a="sheet" data-v="people">Edit players</button>`:""}</div>
   ${s.length>1?`<h2>Who deals first?</h2><div class="chips">${s.map(id=>`<button class="dl" data-a="first" data-v="${id}" aria-pressed="${u.track&&u.first===id}">${nm(id)}</button>`).join("")}<button class="nt" data-a="first" data-v="" aria-pressed="${!u.track}">Don't track</button></div>${u.track?`<p class="dim sm" style="margin-top:10px">After that, whoever scores the most points in a round deals the next one.</p>`:""}`:""}
   <h2>Rules</h2><button class="btn" style="text-align:left;background:var(--s1);font-weight:600" data-a="more" aria-expanded="${!!u.more}">${MODES[u.mode][0]}, ${{std:"standard",mix:"shuffled",own:"custom"}[u.set]} phases<span class="dim" style="float:right">${u.more?"Hide":"Change"}</span></button>
@@ -518,17 +529,17 @@ const SH={
   rounds(){ const g=G(),st=replay(g); return shHead("Correct a round","Tap a round to correct it. Other rounds stay as they are.")+rows(g.rounds.map((r,k)=>`<button data-a="fix" data-v="${k}"><span class="grow"><b>Round ${k+1}</b>${rline(g,st,k)}</span><span class="dim">›</span></button>`).reverse().join("")); },
   people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
   player(x){ const p=S.players.find(q=>q.id===x.id); x.name??=p?.name??""; if(p) x.ti??=p.t||"";
-    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<div class="who" style="margin-top:12px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"></div><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(joinT(h))}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">King or Queen? For the funny titles</p><div class="chips" style="margin-bottom:20px">${Object.entries({k:"King",q:"Queen","":"Neither"}).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
+    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<div class="who" style="margin-top:12px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(joinT(h))}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">King or Queen? For the funny titles</p><div class="chips" style="margin-bottom:20px">${Object.entries({k:"King",q:"Queen","":"Neither"}).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
   join(x){ const g=G(),st=replay(g),rest=saved(g.players.map(q=>q.id)),sh=g.mode==="shared"; x.name??=""; x.ph??=sh?g.rounds.length+1:1; x.pts??=0;
     if(g.players.length>=MAXP) return shHead("Add a player")+`<p class="dim">This game already has ${MAXP} players.</p>`;
-    return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<div class="who" style="margin-top:14px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"></div>
+    return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<div class="who" style="margin-top:14px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div>
     <div style="height:10px"></div>${nameChips(rest,"jname",x.name)}<p class="bad sm" style="padding-top:4px" role="alert">${x.err||""}</p>
     <div class="row" style="align-items:flex-start"><div class="grow"><span class="lab">${sh?"Phase":"Starts on phase"}</span>${sh?`<b>${x.ph}, same as everyone</b>`:`<div class="step"><button data-a="jph" data-v="-1" aria-label="Phase down">−</button><input value="${x.ph}" readonly tabindex="-1" aria-label="Starting phase"><button data-a="jph" data-v="1" aria-label="Phase up">+</button></div>`}</div><div class="grow"><span class="lab">Starts with points</span><div class="step"><button data-a="jpt" data-v="-5" aria-label="Minus 5 points">−</button><input id="jpts" inputmode="numeric" maxlength="4" value="${x.pts}" aria-label="Starting points"><button data-a="jpt" data-v="5" aria-label="Plus 5 points">+</button></div></div></div>
     ${g.rounds.length?`<div class="chips" style="margin:12px 0 20px"><button data-a="jlast" aria-pressed="false">Same as last place: Phase ${Math.min(10,st.ph[ranks(st).order.at(-1)]+1)}, ${st.tot[ranks(st).order.at(-1)]} points</button></div>`:`<div style="height:20px"></div>`}<button class="btn pri" data-a="joinok">Join the game</button>`; },
   past(){ return shHead("Add games from text","Paste the text of one game, or of many. You see the details before anything is saved.")+`<textarea class="txt" id="pgame" rows="5" style="margin-top:12px;resize:none" aria-label="Text of the games" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert"></p><button class="btn pri" data-a="pastok">Check the text</button>`; },
   astext(x){ return shHead("This game as text","Send it to a friend. In their app: History, then Add games from text. Names and ranking come along.")+`<textarea class="txt" id="gtext" rows="6" readonly style="margin:12px 0 16px;resize:none;font-size:16px" aria-label="Game text">${esc(gameText(S.games.find(g=>g.id===x.v)))}</textarea><button class="btn pri" data-a="copyt">Copy</button>${navigator.share?`<button class="btn" data-a="sendt">Share</button>`:""}`; },
   photo(x){ const p=S.players.find(q=>q.id===x.id); return shHead(esc(p.name))+`<img class="bigface" src="${p.photo}" alt="Photo of ${esc(p.name)}"><button class="btn pri" data-a="newphoto" data-v="${p.id}">Change the photo</button><button class="btn bad" data-a="nophoto" data-v="${p.id}">Remove the photo</button>`; },
-  menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">Games are kept only on this device. A backup is a file you can store or move to another phone.</p>`; },
+  menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">Games are kept only on this device. A backup is a file you can store or move to another phone.</p><button class="btn" style="margin-top:16px" data-a="update">Check for updates<span class="dim sm" style="font-weight:500;margin-left:10px">You have version ${VER}</span></button>`; },
   ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p><button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
 };
 const ask=o=>openSheet("ask",o);
@@ -536,10 +547,12 @@ const ask=o=>openSheet("ask",o);
 const NOTL=/[^\p{L}\p{M} ]/gu, LETTERS="Only letters, please";
 // No two players with the same name: capitals, accents and spaces don't make it a different one
 const key=s=>s.normalize("NFKD").replace(/[\u0300-\u036f\u200b-\u200d\ufeff]/g,"").replace(/\s+/g,"").toLowerCase(), tidy=s=>s.replace(/\s+/g," ").trim();
+// Every word of a name starts with a big letter; the other letters stay as typed (KB, MaryAnn). Old names with signs in them are left alone
+const big=s=>s.search(NOTL)>=0?s:s.replace(/(^| )(\p{L})/gu,(m,a,b)=>{ const c=b.toUpperCase(); return a+(c.length===b.length?c:b); });
 const nameErr=(n,id)=>{ if(!key(n)) return "Enter a name"; if(n.search(NOTL)>=0&&!S.players.some(p=>p.id===id&&p.name===n)) return LETTERS; const p=S.players.find(p=>p.id!==id&&key(p.name)===key(n)); return p?`${esc(p.name)} is already ${!id&&U.view==="setup"?"in this game":"on the list"}`:""; };
 const playing=()=>{if(U.view!=="setup") return S.players.length?`${plural(S.players.length,"name")} saved`:""; const s=U.setup.sel;return s.length?`${plural(s.length,"player")} chosen: ${esc(names(s.map(id=>S.players.find(p=>p.id===id).name)))}`:"";};
 function nextName(msg,typed){ U.sheet.err=""; if(typed){ U.sheet.photo=null; U.sheet.name=""; $("#sface").innerHTML=sheetFace(U.sheet); } $("#sheet [role=alert]").textContent=""; $("#padded").innerHTML=msg; if(typed){ const f=$("#pname"); U.sheet.name=f.value=""; f.placeholder="Next name"; f.focus(); } }
-function newPlayer(name){ const p={id:uid(),name,pl:free(S.players.map(q=>q.pl),S.players.length%8)}; S.players.push(p); return p; }
+function newPlayer(name){ name=big(name); const p={id:uid(),name,pl:free(S.players.map(q=>q.pl),S.players.length%8)}; S.players.push(p); return p; }
 
 // ───────── Actions ─────────
 const redraw=()=>{save();render();};
@@ -592,7 +605,7 @@ const A={
   // Players tab: tapping a name only shows its trash bin; tapping again hides it
   bin(v){ U.bin=U.bin===v?null:v; render(); },
   editp(v){ openSheet("player",{id:v}); },
-  savep(){ const x=U.sheet,n=tidy(x.name),st=U.view==="setup",old=!x.id&&st&&S.players.find(p=>key(p.name)===key(n));
+  savep(){ const x=U.sheet,n=big(tidy(x.name)),st=U.view==="setup",old=!x.id&&st&&S.players.find(p=>key(p.name)===key(n));
     if(old&&!U.setup.sel.includes(old.id)){ if(x.photo) givePhoto(old,x.photo); return A.addp(old.id,true); }   // typed a name that is already saved: just add that player
     if(x.err=nameErr(n,x.id)) return drawSheet();
     if(x.id){ const me=S.players.find(q=>q.id===x.id); me.name=n; if(x.ti) me.t=x.ti; else delete me.t; if(x.photo) givePhoto(me,x.photo); S.games.forEach(g=>g.players.forEach(q=>{ if(q.id===x.id) q.name=n; })); }
@@ -613,8 +626,9 @@ const A={
   async copyt(){ const t=$("#gtext"); let ok=false; try{ await navigator.clipboard.writeText(t.value); ok=true; }catch(e){ t.focus(); t.select(); try{ ok=document.execCommand("copy"); }catch(_){} } closeSheet(); toast(ok?"Copied. Paste it anywhere":"Couldn't copy. Hold the text and copy it"); },
   async sendt(){ try{ await navigator.share({text:$("#gtext").value}); }catch(e){ if(e.name!=="AbortError") toast("Sharing didn't work. Copy it instead"); } },
   // Player photos: the phone offers the camera or the photo library. Kept small, on this device and in backups, never in shared game text
+  update(){ closeSheet(); fresh(true); },
   photo(v){ S.players.find(p=>p.id===v).photo?openSheet("photo",{id:v}):A.newphoto(v); },
-  newphoto(v){ pickPhoto(d=>{ const p=S.players.find(q=>q.id===v); if(!p||!givePhoto(p,d)) return; if(U.sheet) closeSheet(); if(U.view==="players"||U.view==="game") render(); toast("Photo saved"); }); },
+  newphoto(v){ pickPhoto(d=>{ const p=S.players.find(q=>q.id===v); if(!p||!givePhoto(p,d)) return; if(U.sheet) closeSheet(); if(["players","game","setup"].includes(U.view)) render(); toast("Photo saved"); }); },
   // The circle beside the name box (add, edit, join): the photo waits in the pop-up until the name is saved
   sheetphoto(){ const x=U.sheet; pickPhoto(d=>{ if(U.sheet!==x) return; x.photo=d; $("#sface").innerHTML=sheetFace(x); $("#pname").focus({preventScroll:true}); }); },
   nophoto(v){ const p=S.players.find(q=>q.id===v); ask({title:"Remove this photo?",text:`${esc(p.name)} stays in your list, only the photo goes.`,yes:"Remove the photo",bad:true,no:"Keep it",fn(){ delete p.photo; redraw(); toast("Photo removed"); }}); },
@@ -626,7 +640,7 @@ const A={
   jname(v){ U.sheet.name=S.players.find(p=>p.id===v).name; U.sheet.err=""; drawSheet(); },
   jph(v){ const x=U.sheet; x.ph=Math.max(1,Math.min(10,x.ph+ +v)); drawSheet(); }, jpt(v){ const x=U.sheet; x.pts=Math.max(0,Math.min(9999,x.pts+ +v)); drawSheet(); },
   jlast(){ const st=replay(G()),i=ranks(st).order.at(-1),x=U.sheet; if(G().mode!=="shared") x.ph=Math.min(10,st.ph[i]+1); x.pts=st.tot[i]; drawSheet(); },
-  joinok(){ const g=G(),x=U.sheet,n=tidy(x.name); let p=S.players.find(q=>key(q.name)===key(n));
+  joinok(){ const g=G(),x=U.sheet,n=big(tidy(x.name)); let p=S.players.find(q=>key(q.name)===key(n));
     x.err=!key(n)?"Enter a name":!p&&n.search(NOTL)>=0?LETTERS:p&&g.players.some(q=>q.id===p.id)?`${esc(p.name)} is already playing`:x.pts%5?"Points must end in 0 or 5":""; if(x.err) return drawSheet();
     p??=newPlayer(n); if(x.photo) givePhoto(p,x.photo); g.players.push({id:p.id,name:p.name,pl:free(g.players.map(q=>q.pl),p.pl),join:{k:g.rounds.length,t:Date.now(),ph:x.ph,pts:x.pts}}); g.rounds.forEach(r=>r.push(null)); g.draft.push(blank());
     save(); closeSheet(); toast(`${p.name} joined in round ${g.rounds.length+1}`); },
@@ -718,6 +732,7 @@ document.addEventListener("input",ev=>{
   if(t.dataset.pts){ const i=+t.dataset.pts; t.value=t.value.replace(/\D/g,""); setPts(draft()[i],t.value===""?null:+t.value); patch(i,true); }
   if(t.id==="pname"){ // anything that isn't a letter disappears as it is typed (not while the keyboard is still composing a letter)
     const bad=!ev.isComposing&&/^(insert|$)/.test(ev.inputType||"")&&t.value.search(NOTL)>=0; if(bad){ const at=t.value.slice(0,t.selectionStart).replace(NOTL,"").length; t.value=t.value.replace(NOTL,""); t.setSelectionRange(at,at); }
+    if(!ev.isComposing){ const v=big(t.value); if(v!==t.value){ const at=t.selectionStart; t.value=v; t.setSelectionRange(at,at); } }
     U.sheet.name=t.value; U.sheet.err=""; const a=$("#sheet [role=alert]"); if(a) a.textContent=bad?LETTERS:""; } if(t.id==="jpts"){ t.value=t.value.replace(/\D/g,""); U.sheet.pts=+t.value; }
   if(t.dataset.ph) U.setup.phases[+t.dataset.ph]=t.value;
 });
