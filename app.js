@@ -472,7 +472,11 @@ const SH={
   ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p><button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
 };
 const ask=o=>openSheet("ask",o);
-const nameErr=(n,id)=>!n?"Enter a name":S.players.some(p=>p.id!==id&&p.name.toLowerCase()===n.toLowerCase())?"That name is already used":"";
+// Names are letters only, of any language, with spaces between words. A name saved earlier may keep what it has until it is changed
+const NOTL=/[^\p{L}\p{M} ]/gu, LETTERS="Only letters, please";
+// No two players with the same name: capitals, accents and spaces don't make it a different one
+const key=s=>s.normalize("NFKD").replace(/[\u0300-\u036f\u200b-\u200d\ufeff]/g,"").replace(/\s+/g,"").toLowerCase(), tidy=s=>s.replace(/\s+/g," ").trim();
+const nameErr=(n,id)=>{ if(!key(n)) return "Enter a name"; if(n.search(NOTL)>=0&&!S.players.some(p=>p.id===id&&p.name===n)) return LETTERS; const p=S.players.find(p=>p.id!==id&&key(p.name)===key(n)); return p?`${esc(p.name)} is already ${!id&&U.view==="setup"?"in this game":"on the list"}`:""; };
 const playing=()=>{if(U.view!=="setup") return S.players.length?`${plural(S.players.length,"name")} saved`:""; const s=U.setup.sel;return s.length?`${plural(s.length,"player")} chosen: ${esc(names(s.map(id=>S.players.find(p=>p.id===id).name)))}`:"";};
 function nextName(msg,typed){ U.sheet.err=""; $("#sheet [role=alert]").textContent=""; $("#padded").innerHTML=msg; if(typed){ const f=$("#pname"); U.sheet.name=f.value=""; f.placeholder="Next name"; f.focus(); } }
 function newPlayer(name){ const p={id:uid(),name,pl:free(S.players.map(q=>q.pl),S.players.length%8)}; S.players.push(p); return p; }
@@ -523,7 +527,7 @@ const A={
   fix(k){ const d=structuredClone(G().rounds[+k]); d.forEach(e=>{ if(e) e.man=true; }); go("game",{edit:{k:+k,draft:d}}); }, editoff(){ go(finished(G())?"result":"game"); },
   deal(v){ const g=G(); g.track=+v>=0; if(g.track) g.ov[g.rounds.length]=+v; save(); closeSheet(); },
   editp(v){ openSheet("player",{id:v}); },
-  savep(){ const x=U.sheet,n=x.name.trim(),st=U.view==="setup",old=!x.id&&st&&S.players.find(p=>p.name.toLowerCase()===n.toLowerCase());
+  savep(){ const x=U.sheet,n=tidy(x.name),st=U.view==="setup",old=!x.id&&st&&S.players.find(p=>key(p.name)===key(n));
     if(old&&!U.setup.sel.includes(old.id)) return A.addp(old.id,true);   // typed a name that is already saved: just add that player
     if(x.err=nameErr(n,x.id)) return drawSheet();
     if(x.id){ const me=S.players.find(q=>q.id===x.id); me.name=n; if(x.ti) me.t=x.ti; else delete me.t; S.games.forEach(g=>g.players.forEach(q=>{ if(q.id===x.id) q.name=n; })); }
@@ -539,8 +543,8 @@ const A={
   jname(v){ U.sheet.name=S.players.find(p=>p.id===v).name; U.sheet.err=""; drawSheet(); },
   jph(v){ const x=U.sheet; x.ph=Math.max(1,Math.min(10,x.ph+ +v)); drawSheet(); }, jpt(v){ const x=U.sheet; x.pts=Math.max(0,Math.min(9999,x.pts+ +v)); drawSheet(); },
   jlast(){ const st=replay(G()),i=ranks(st).order.at(-1),x=U.sheet; if(G().mode!=="shared") x.ph=Math.min(10,st.ph[i]+1); x.pts=st.tot[i]; drawSheet(); },
-  joinok(){ const g=G(),x=U.sheet,n=x.name.trim(); let p=S.players.find(q=>q.name.toLowerCase()===n.toLowerCase());
-    x.err=!n?"Enter a name":p&&g.players.some(q=>q.id===p.id)?`${esc(p.name)} is already playing`:x.pts%5?"Points must end in 0 or 5":""; if(x.err) return drawSheet();
+  joinok(){ const g=G(),x=U.sheet,n=tidy(x.name); let p=S.players.find(q=>key(q.name)===key(n));
+    x.err=!key(n)?"Enter a name":!p&&n.search(NOTL)>=0?LETTERS:p&&g.players.some(q=>q.id===p.id)?`${esc(p.name)} is already playing`:x.pts%5?"Points must end in 0 or 5":""; if(x.err) return drawSheet();
     p??=newPlayer(n); g.players.push({id:p.id,name:p.name,pl:free(g.players.map(q=>q.pl),p.pl),join:{k:g.rounds.length,t:Date.now(),ph:x.ph,pts:x.pts}}); g.rounds.forEach(r=>r.push(null)); g.draft.push(blank());
     save(); closeSheet(); toast(`${p.name} joined in round ${g.rounds.length+1}`); },
   share(){ if(!poster||poster.id!==U.gid) return toast("Making the picture, tap again in a second"); giveFile(poster.b,`Phase 10 ${new Date(G().start).toISOString().slice(0,10)}.png`,"Phase 10 result"); },
@@ -579,7 +583,9 @@ document.addEventListener("click",ev=>{ if(ev.target.id==="sheet") return closeS
 document.addEventListener("input",ev=>{
   const t=ev.target;
   if(t.dataset.pts){ const i=+t.dataset.pts; t.value=t.value.replace(/\D/g,""); setPts(draft()[i],t.value===""?null:+t.value); patch(i,true); }
-  if(t.id==="pname"){ U.sheet.name=t.value; U.sheet.err=""; const a=$("#sheet [role=alert]"); if(a) a.textContent=""; } if(t.id==="jpts"){ t.value=t.value.replace(/\D/g,""); U.sheet.pts=+t.value; }
+  if(t.id==="pname"){ // anything that isn't a letter disappears as it is typed (not while the keyboard is still composing a letter)
+    const bad=!ev.isComposing&&/^(insert|$)/.test(ev.inputType||"")&&t.value.search(NOTL)>=0; if(bad){ const at=t.value.slice(0,t.selectionStart).replace(NOTL,"").length; t.value=t.value.replace(NOTL,""); t.setSelectionRange(at,at); }
+    U.sheet.name=t.value; U.sheet.err=""; const a=$("#sheet [role=alert]"); if(a) a.textContent=bad?LETTERS:""; } if(t.id==="jpts"){ t.value=t.value.replace(/\D/g,""); U.sheet.pts=+t.value; }
   if(t.dataset.ph) U.setup.phases[+t.dataset.ph]=t.value;
 });
 document.addEventListener("keydown",ev=>{ if(ev.key==="Escape"&&U.sheet) closeSheet(); if(ev.key==="Enter"){ if(ev.target.id==="pname") A[U.sheet.t==="join"?"joinok":"savep"](); else if(ev.target.dataset.pts) ev.target.blur(); } });
