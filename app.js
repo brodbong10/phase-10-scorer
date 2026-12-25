@@ -10,7 +10,7 @@ const MAXP = 8, COL = ["#338ced","#e76624","#00a888","#d28e05","#e24d8b","#0aac2
 
 // ───────── Saved data ─────────
 // game.players[i].join = {k,t,ph,pts}: joined before round k+1, at time t, on phase ph, with pts points
-// rounds[k][i] = {pts,done,auto} or null when that player had not joined yet · rt[k] = game clock when round k+1 ended
+// rounds[k][i] = {pts,done,auto,man,aw} (aw: 1 = first AW card used, 2 = second, 3 = both) or null when that player had not joined yet · rt[k] = game clock when round k+1 ended
 const KEY = "phase10scorer.v1";
 let S = {v:2,players:[],games:[]}, STORE_OK = true;
 try { const t = localStorage.getItem(KEY); if (t) S = clean(JSON.parse(t)); } catch (e) {
@@ -22,7 +22,7 @@ function clean(d){
   if (!d || !Array.isArray(d.players) || !Array.isArray(d.games)) throw new Error("not a Phase 10 Scorer backup");
   const str=(x,n)=>String(x??"").slice(0,n), int=(x,a,b)=>Math.min(b,Math.max(a,Math.round(Number(x))||0)), id=x=>str(x,40).replace(/[^\w-]/g,""), T=9e15;
   const pl=p=>({id:id(p.id),name:str(p.name,14)||"Player",pl:int(p.pl,0,7)});
-  const en=e=>e?{pts:e.pts==null?null:int(e.pts,0,999),done:!!e.done||e.pts===0,auto:!!e.auto}:blank();
+  const en=e=>e?{pts:e.pts==null?null:int(e.pts,0,999),done:!!e.done||e.pts===0,auto:!!e.auto,man:!!e.man,aw:int(e.aw,0,3)}:blank();
   return {v:2,players:d.players.map(pl),games:d.games.map(g=>{
     const ps=g.players.map(p=>{const q=pl(p); if(p.join) q.join={k:int(p.join.k,0,999),t:int(p.join.t,0,T),ph:int(p.join.ph,1,10),pts:int(p.join.pts,0,9999)}; return q;}), n=ps.length;
     if(n<2||!Array.isArray(g.rounds)) throw new Error("damaged game");
@@ -238,10 +238,12 @@ function stats(){
 
 // ───────── New game (one screen) ─────────
 const free=(used,want)=>!used.includes(want)?want:[0,1,2,3,4,5,6,7].find(i=>!used.includes(i))??want;
+// Seats follow the list from top to bottom; drag the handle to change them
+const seat=id=>S.players.findIndex(p=>p.id===id), GRIP=svg("M5 8h14M5 12h14M5 16h14");
 function setup(){
-  const u=U.setup,s=u.sel,nm=id=>esc(S.players.find(p=>p.id===id).name);
+  const u=U.setup,s=u.sel.sort((a,b)=>seat(a)-seat(b)),nm=id=>esc(S.players.find(p=>p.id===id).name);
   return `<div class="head"><button class="ib" data-a="tab" data-v="home" aria-label="Back">${BACK}</button><h1>New game</h1><span class="ib"></span></div>
-  <h2 style="margin-top:18px">Who's playing?</h2><div class="rows">${S.players.map(p=>{const k=s.indexOf(p.id);return `<div style="gap:4px"><button class="pick" data-a="pick" data-v="${p.id}" aria-pressed="${k>=0}"><span class="grow cut">${esc(p.name)}</span><b>${k>=0?k+1:""}</b></button><button class="ib dim" data-a="editp" data-v="${p.id}" aria-label="Edit ${esc(p.name)}">${PEN}</button></div>`}).join("")}</div>
+  <h2 style="margin-top:18px">Who's playing?</h2>${S.players.length>1?`<p class="dim sm">Drag the lines to change the seat order.</p>`:""}<div class="rows" id="seats">${S.players.map(p=>{const k=s.indexOf(p.id);return `<div style="gap:4px"><button class="grip" data-id="${p.id}" aria-label="Move ${esc(p.name)}. Drag, or use the up and down arrow keys">${GRIP}</button><button class="pick" data-a="pick" data-v="${p.id}" aria-pressed="${k>=0}"><span class="grow cut">${esc(p.name)}</span><b>${k>=0?k+1:""}</b></button><button class="ib dim" data-a="editp" data-v="${p.id}" aria-label="Edit ${esc(p.name)}">${PEN}</button></div>`}).join("")}</div>
   <div class="chips" style="margin-top:14px"><button data-a="sheet" data-v="player">Add a player</button>${S.players.length?`<button data-a="sheet" data-v="people">Edit players</button>`:""}</div>
   ${s.length>1?`<h2>Who deals first?</h2><div class="chips">${s.map(id=>`<button class="dl" data-a="first" data-v="${id}" aria-pressed="${u.track&&u.first===id}">${nm(id)}</button>`).join("")}<button class="nt" data-a="first" data-v="" aria-pressed="${!u.track}">Don't track</button></div>${u.track?`<p class="dim sm" style="margin-top:10px">After that, whoever scores the most points in a round deals the next one.</p>`:""}`:""}
   <h2>Rules</h2><button class="btn" style="text-align:left;background:var(--s1);font-weight:600" data-a="more" aria-expanded="${!!u.more}">${MODES[u.mode][0]}, ${{std:"standard",mix:"shuffled",own:"custom"}[u.set]} phases<span class="dim" style="float:right">${u.more?"Hide":"Change"}</span></button>
@@ -269,13 +271,16 @@ const footText=()=>{const b=blanks(),o=outBlank(),go=U.edit?"Save correction":`F
 const fin=(g,st,i)=>g.mode==="classic"&&st.ph[i]===10;
 const missed=e=>!!e&&!e.done&&!!e.man;
 const pp=(i,e,ph)=>`<div class="pp"><button class="mk" id="d${i}" data-a="mk" data-v="${i},1" aria-pressed="${e.done}" aria-label="Phase ${ph} made">✓ Phase ${ph}</button><button class="mx" id="x${i}" data-a="mk" data-v="${i},0" aria-pressed="${missed(e)}" aria-label="Phase ${ph} missed">✗</button></div>`;
+// House rule: two AWs per player per round. Each card flips over when it is used; tapping it again takes it back
+const awUsed=e=>e&&e.aw?(e.aw===3?2:1):0, awText=e=>["2 AWs left","1 AW left","Out of AWs"][awUsed(e)];
+const awRow=(i,e,name,bar)=>`<div class="awr${awUsed(e)===2?" out":""}" id="aw${i}"><div class="grow">${bar}<span class="awt sm" role="status">${awText(e)}</span></div>${[1,2].map(b=>`<button class="awc" data-a="aw" data-v="${i},${b}" aria-pressed="${!!((e.aw||0)&b)}" aria-label="${esc(name)}, AW ${b} used"><span class="awi"><span class="awf">AW</span><span class="awb">AW</span></span></button>`).join("")}</div>`;
 function game(){
   const g=G(),k=roundIx(),st=replay(g,k),r=ranks(st),d=draft(),D=g.track?dealer(g,k):-1,[m,ft]=footText();
   return `<div class="head">${U.edit?`<button class="ib" data-a="editoff" aria-label="Stop correcting">${X_}</button>`:`<button class="ib" data-a="tab" data-v="home" aria-label="Save and go home">${BACK}</button>`}<div>${U.edit?"Correct round":"Round"} ${k+1}${U.edit?"":`<br><button id="clock" data-a="pause" aria-label="Game time, tap to pause or continue">${clockText(g)}</button>`}</div>${U.edit?`<span class="ib"></span>`:`<button class="ib" data-a="sheet" data-v="opts" aria-label="Game options">${MORE}</button>`}</div>
   ${U.edit?"":liveStrip(g,k)}
   ${g.players.map((p,i)=>{const e=d[i],ph=Math.min(10,st.ph[i]+1); if(!e) return U.edit?"":`<div class="pl"><div class="nm">${esc(p.name)}</div><span class="dim sm">Joins in round ${p.join.k+1}</span></div>`;
    return `<div class="pl" style="--c:${COL[p.pl]}"><div class="top"><div class="grow"><span class="nm cut">${esc(p.name)}</span><div class="row" style="gap:2px 8px;flex-wrap:wrap"><b style="white-space:nowrap">${fin(g,st,i)?"Phase 10 done":`Phase ${ph}`}</b>${D===i?`<span class="tag">Dealer</span>`:""}</div><div class="dim sm">${fin(g,st,i)?"Go out to win":esc(g.phases[ph-1])}</div><div class="dim sm">${plural(st.tot[i],"point")}${k?`, ${nth(r.rank[i])}`:""}</div></div>
-   <div class="ctl">${g.mode==="shared"?"":fin(g,st,i)?`<div class="fin">All 10 phases done</div>`:pp(i,e,ph)}<div class="step"><button data-a="nud" data-v="${i},-5" aria-label="${esc(p.name)}, minus 5">−</button><input id="s${i}" class="${e.pts%5?"odd":""}" data-pts="${i}" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="–" aria-label="Points for ${esc(p.name)}" value="${e.pts??""}"><button data-a="nud" data-v="${i},5" aria-label="${esc(p.name)}, plus 5">+</button></div></div></div>${steps(st.ph[i],p.pl)}</div>`}).join("")}
+   <div class="ctl">${g.mode==="shared"?"":fin(g,st,i)?`<div class="fin">All 10 phases done</div>`:pp(i,e,ph)}<div class="step"><button data-a="nud" data-v="${i},-5" aria-label="${esc(p.name)}, minus 5">−</button><input id="s${i}" class="${e.pts%5?"odd":""}" data-pts="${i}" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="–" aria-label="Points for ${esc(p.name)}" value="${e.pts??""}"><button data-a="nud" data-v="${i},5" aria-label="${esc(p.name)}, plus 5">+</button></div></div></div>${awRow(i,e,p.name,steps(st.ph[i],p.pl))}</div>`}).join("")}
   ${U.edit?"":`<button class="btn ghost" style="margin-top:18px" data-a="sheet" data-v="join">Add a player</button>`}
   <div class="bar"><button id="foot" class="btn pri ${m?"wait":""}" data-a="submit">${ft}</button></div>`;
 }
@@ -329,7 +334,7 @@ function roundDetail(g,st,rm){
   return g.rounds.map((r,k)=>{ const LT=liveTitles(g,k+1).out,R=ranks(st.hist[k+1]),D=g.track?dealer(g,k):-1,out=r.map((e,i)=>e&&e.pts===0?g.players[i].name:null).filter(Boolean);
     return `<details class="rd"><summary><span class="row"><b>Round ${k+1}</b><span class="dim sm grow cut">${out.length?esc(names(out))+" went out":"Nobody went out"}</span><span class="dim sm">${rm[k]==null?"":hms(rm[k])}</span><span class="pm" aria-hidden="true"></span></span>${rline(g,st,k)}</summary>
     ${D>=0?`<p class="dim sm" style="padding-top:6px">${esc(g.players[D].name)} dealt</p>`:""}<div class="rows">${R.order.filter(i=>r[i]).map(i=>{ const on=Math.min(10,st.hist[k].ph[i]+1),made=st.hist[k+1].ph[i]>st.hist[k].ph[i];
-      return `<div><span class="grow"><b class="cut">${esc(g.players[i].name)}</b><span class="dim sm cut">${g.mode==="classic"&&st.hist[k].ph[i]===10?"Phase 10 already done, going for the win":`Phase ${on}${g.mode==="classic"?(made?", made it ✓":", missed"):""} · ${esc(g.phases[on-1])}`}</span>${LT[i]?`<span class="sm" style="display:block;margin-top:2px"><b>${esc(LT[i].t)}</b> <span class="dim">${esc(LT[i].c)}</span></span>`:""}</span><span style="text-align:right;white-space:nowrap"><b>+${r[i].pts}</b><br><span class="dim sm">${st.hist[k+1].tot[i]} total, ${nth(R.rank[i])}</span></span></div>`; }).join("")}</div></details>`; }).join("");
+      return `<div><span class="grow"><b class="cut">${esc(g.players[i].name)}</b><span class="dim sm cut">${g.mode==="classic"&&st.hist[k].ph[i]===10?"Phase 10 already done, going for the win":`Phase ${on}${g.mode==="classic"?(made?", made it ✓":", missed"):""} · ${esc(g.phases[on-1])}`}</span>${awUsed(r[i])?`<span class="dim sm" style="display:block">Used ${plural(awUsed(r[i]),"AW")}</span>`:""}${LT[i]?`<span class="sm" style="display:block;margin-top:2px"><b>${esc(LT[i].t)}</b> <span class="dim">${esc(LT[i].c)}</span></span>`:""}</span><span style="text-align:right;white-space:nowrap"><b>+${r[i].pts}</b><br><span class="dim sm">${st.hist[k+1].tot[i]} total, ${nth(R.rank[i])}</span></span></div>`; }).join("")}</div></details>`; }).join("");
 }
 // Game awards, only when they really happened: Comeback (climbed 2+ places), Unstoppable (3+ phases made in a row,
 // Classic), Empty hand (went out 2+ times), Metronome (most even scorer, 3+ rounds)
@@ -405,7 +410,7 @@ async function giveFile(blob,name,title){
 const shHead=(t,sub="")=>`<div class="row"><h2>${t}</h2><button class="ib" data-a="close" aria-label="Close">${X_}</button></div>${sub?`<p class="dim sm">${sub}</p>`:""}`;
 const li=(a,v,t,cls="")=>`<button class="${cls}" style="font-weight:600" data-a="${a}" data-v="${v}">${t}</button>`, rows=h=>`<div class="rows">${h}</div>`;
 const SH={
-  help(){ return shHead("Phases")+rows(G().phases.map((p,i)=>`<div style="min-height:44px;padding:8px 0"><b style="width:24px">${i+1}</b>${esc(p)}</div>`).join(""))+`<h2 style="margin:26px 0 4px">Card points</h2>`+rows(POINTS.map(p=>`<div style="min-height:44px;padding:8px 0"><span class="grow">${p[0]}</span><b>${p[1]}</b></div>`).join("")); },
+  help(){ return shHead("Phases")+rows(G().phases.map((p,i)=>`<div style="min-height:44px;padding:8px 0"><b style="width:24px">${i+1}</b>${esc(p)}</div>`).join(""))+`<h2 style="margin:26px 0 4px">Card points</h2>`+rows(POINTS.map(p=>`<div style="min-height:44px;padding:8px 0"><span class="grow">${p[0]}</span><b>${p[1]}</b></div>`).join(""))+`<h2 style="margin:26px 0 4px">AW, the house rule</h2><p class="dim">Someone discards a card you need? Shout "AW" before the next player draws. You take that card plus 2 extra cards from the draw pile. Each player has 2 AWs per round, and the turn order stays the same.</p>`; },
   opts(){ const g=G(); return shHead("Game options")+rows(li("sheet","help","Phases and card points")+li("sheet","join","Add a player")+(g.rounds.length?li("undo","",`Undo round ${g.rounds.length}`)+li("sheet","rounds","Correct a round"):"")+li("pause","",g.paused?"Continue the timer":"Pause the timer")+li("sheet","dealer",g.track?"Change the dealer":"Track the dealer")+li("sheet","people","Rename players")+(g.rounds.length?li("sheet","endq","End game now"):"")+li("sheet","delq","Delete this game","bad")); },
   ropts(){ const g=G(); return shHead("Game options")+rows((g.rounds.length?li("sheet","rounds","Fix a score"):"")+(g.ended?li("reopen","","Keep playing this game"):"")+(g.hidden?li("unhide","","Show it on the home screen again"):li("sheet","delq","Delete this game","bad"))+li("sheet","delf","Delete forever, from history and stats too","bad")); },
   dealer(){ const g=G(),D=dealer(g); return shHead("Who deals this round?","After this, whoever scores the most points in a round deals the next one.")+rows(g.players.map((p,i)=>g.draft[i]?li("deal",i,`<span class="grow">${esc(p.name)}</span>${g.track&&D===i?`<span class="tag">Dealer</span>`:""}`):"").join("")+(g.track?li("deal",-1,"Don't track the dealer"):"")); },
@@ -438,7 +443,7 @@ const A={
     if(v==="delf") return ask({title:"Delete forever?",text:"The game is removed from history and stats too. This can't be undone.",yes:"Delete forever",bad:true,fn(){S.games=S.games.filter(g=>g.id!==U.gid);save();go("history",{gid:null});}});
     openSheet(v); },
   yes(){ const f=U.sheet.fn; U.sheet=null; drawSheet(); f(); },
-  new(){ const l=byDate([...S.games])[0],sel=l?l.players.map(p=>p.id).filter(id=>S.players.some(p=>p.id===id)):[]; U.setup={sel,track:true,first:sel[0]??null,mode:"classic",set:"std",phases:[...STD]}; go("setup"); if(!S.players.length) openSheet("player"); },
+  new(){ const l=byDate([...S.games])[0],sel=l?l.players.map(p=>p.id).filter(id=>S.players.some(p=>p.id===id)).sort((a,b)=>seat(a)-seat(b)):[]; U.setup={sel,track:true,first:sel[0]??null,mode:"classic",set:"std",phases:[...STD]}; go("setup"); if(!S.players.length) openSheet("player"); },
   pick(v){ const u=U.setup,s=u.sel,k=s.indexOf(v); if(k>=0)s.splice(k,1); else if(s.length>=MAXP) return toast(`Up to ${MAXP} players`); else s.push(v); if(!s.includes(u.first)) u.first=s[0]??null; render(); },
   first(v){ U.setup.track=!!v; if(v) U.setup.first=v; render(); }, mode(v){ U.setup.mode=v; render(); }, more(){ U.setup.more=!U.setup.more; render(); },
   set(v){ const u=U.setup; if(v==="std") u.phases=[...STD]; if(v==="mix"){ const a=[...STD]; for(let i=9;i;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} u.phases=a; } u.set=v; render(); },
@@ -449,6 +454,9 @@ const A={
   // ✓ or ✗; tapping the one already picked clears it again
   mk(v){ const [i,x]=v.split(",").map(Number),e=draft()[i],on=x?e.done:missed(e); e.auto=false;
     if(on){ e.done=false; e.man=false; } else { e.done=!!x; e.man=true; } if(!e.done&&e.pts===0) e.pts=null; patch(i); },
+  aw(v){ const [i,b]=v.split(",").map(Number),e=draft()[i],row=$("#aw"+i),on=!((e.aw||0)&b); e.aw=(e.aw||0)^b; save();
+    row.querySelector(`[data-v="${v}"]`).setAttribute("aria-pressed",on); row.querySelector(".awt").textContent=awText(e); row.classList.toggle("out",e.aw===3);
+    const pl=row.parentElement; pl.querySelector(".shout")?.remove(); if(on){ const s=document.createElement("div"); s.className="shout"; s.setAttribute("aria-hidden","true"); s.textContent=e.aw===3?"LAST AW!":"AW!"; pl.append(s); setTimeout(()=>s.remove(),950); } },
   nud(v){ const [i,d]=v.split(",").map(Number),e=draft()[i]; setPts(e,(e.pts||0)+d); patch(i); },
   pause(){ const g=G(); if(g.paused) runClock(g); else g.paused=Date.now(); save(); U.sheet?closeSheet():$("#clock").textContent=clockText(g); },
   submit(){
@@ -502,6 +510,21 @@ function saveFix(){
     save(); go(over?"result":"game"); toast(`Round ${k+1} corrected`); };
   cut>0?ask({title:`This ends the game in round ${o}`,text:`Someone now completes Phase 10 there, so the ${plural(cut,"round")} after it will be removed.`,yes:"Save and remove",bad:true,no:"Go back",fn:put}):put();
 }
+
+// ───────── Drag to change the seat order ─────────
+let drag=null;
+function moveSeat(from,to){ const [p]=S.players.splice(from,1); S.players.splice(to,0,p); save(); render(); }
+function dragTo(){ const d=drag,n=d.rows.length,dy=Math.max(-d.i*d.h,Math.min((n-1-d.i)*d.h,d.y+scrollY-d.y0)); d.to=Math.round(d.i+dy/d.h);
+  d.rows.forEach((r,j)=>r.style.transform=`translateY(${j===d.i?dy:j>d.i&&j<=d.to?-d.h:j<d.i&&j>=d.to?d.h:0}px)`); }
+function dragLoop(){ if(!drag) return; const v=drag.y<90?-7:drag.y>innerHeight-130?7:0; if(v&&drag.moved){ scrollBy(0,v); dragTo(); } requestAnimationFrame(dragLoop); }
+document.addEventListener("pointerdown",ev=>{ const g=ev.target.closest&&ev.target.closest(".grip"); if(!g||drag||ev.button) return; ev.preventDefault();
+  const rows=[...$("#seats").children],row=g.parentElement; drag={id:ev.pointerId,rows,i:rows.indexOf(row),h:row.offsetHeight,y:ev.clientY,y0:ev.clientY+scrollY}; drag.to=drag.i;
+  try{ g.setPointerCapture(ev.pointerId); }catch(e){} $("#seats").classList.add("dragging"); row.classList.add("held"); dragLoop(); });
+document.addEventListener("pointermove",ev=>{ if(!drag||ev.pointerId!==drag.id) return; drag.moved=true; drag.y=ev.clientY; dragTo(); });
+document.addEventListener("pointerup",ev=>{ if(!drag||ev.pointerId!==drag.id) return; const {i,to}=drag; drag=null; moveSeat(i,to); });
+document.addEventListener("pointercancel",ev=>{ if(!drag||ev.pointerId!==drag.id) return; drag=null; render(); });
+document.addEventListener("keydown",ev=>{ const g=ev.target.closest&&ev.target.closest(".grip"),v={ArrowUp:-1,ArrowDown:1}[ev.key]; if(!g||!v) return; ev.preventDefault();
+  const id=g.dataset.id,i=seat(id),to=i+v; if(to<0||to>=S.players.length) return; moveSeat(i,to); $(`.grip[data-id="${id}"]`).focus(); });
 
 document.addEventListener("click",ev=>{ if(ev.target.id==="sheet") return closeSheet(); const b=ev.target.closest("[data-a]"); if(b&&!b.disabled) A[b.dataset.a](b.dataset.v); });
 document.addEventListener("input",ev=>{

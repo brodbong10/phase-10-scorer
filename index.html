@@ -81,6 +81,17 @@ nav{border-top:0;position:relative}nav::before{content:"";position:absolute;left
 .pc.win>b,.wins{color:var(--gold)}.pc.win .pbk{box-shadow:0 0 44px -4px var(--gold);border:3px solid var(--gold);border-bottom:0}
 .sh{border-top:1px solid var(--line)}.sh::before{content:"";display:block;height:3px;width:72px;margin:-4px auto 10px;border-radius:3px;background:var(--ring)}
 .aw div,.card{border:1px solid var(--line)}.aw div{border-top:3px solid var(--c)}
+/* drag handle */
+.grip{width:44px;height:44px;margin-left:-11px;display:grid;place-items:center;flex:none;color:var(--dim);touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.dragging{-webkit-user-select:none;user-select:none}.dragging>*{transition:transform .18s}.dragging>.held{transition:none;position:relative;z-index:2;background:var(--s2);border-radius:14px;border-color:transparent;box-shadow:0 0 0 2px #fff,0 0 28px -2px #1f7bff}.held .grip{color:#fff;cursor:grabbing}
+/* AW cards */
+.pl{position:relative}.awr{display:flex;align-items:center;gap:2px}.awt{display:block;margin-top:7px;font-weight:650;color:var(--gold)}.awr.out .awt{color:var(--bad)}.awr .grow{padding-right:10px}
+.awc{width:46px;height:54px;display:grid;place-items:center;flex:none;perspective:300px}.awi{display:block;position:relative;width:36px;height:48px;transition:transform .45s cubic-bezier(.3,1.4,.5,1);transform:rotate(-6deg)}.awc:last-child .awi{transform:rotate(6deg)}
+.awi span{position:absolute;inset:0;display:grid;place-items:center;border-radius:8px;font-size:14px;font-weight:850;letter-spacing:-.03em;transition:opacity 0s .13s}.awc .awb,.awc[aria-pressed=true] .awf{opacity:0}.awc[aria-pressed=true] .awb{opacity:1}
+.awf{border:2.5px solid #fff;color:#3a1c00;background:linear-gradient(160deg,#ffe07a,#ffb800 55%,#f08a00);box-shadow:0 0 14px -2px #ffb800}
+.awb{transform:rotateY(180deg);border:2px dashed #46527a;background:#070a13;color:#7d88a8;text-decoration:line-through 2px #ff5b4f}
+.awc[aria-pressed=true] .awi{transform:rotate(-3deg) rotateY(180deg)}.awc:last-child[aria-pressed=true] .awi{transform:rotate(3deg) rotateY(180deg)}
+.shout{position:absolute;z-index:2;inset:0;display:grid;place-items:center;pointer-events:none;font-size:62px;font-weight:900;font-style:italic;letter-spacing:-.05em;color:var(--gold);-webkit-text-stroke:9px #0a35ad;paint-order:stroke fill;filter:drop-shadow(0 0 16px #1f7bff);animation:shout .95s both}@keyframes shout{0%{transform:scale(.2) rotate(-14deg);opacity:0}22%{transform:scale(1.18) rotate(-7deg);opacity:1}36%,70%{transform:scale(1) rotate(-7deg);opacity:1}100%{transform:scale(1.25) rotate(-7deg);opacity:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body>
 <noscript><p style="padding:80px 24px">JavaScript is turned off. Turn it on in your browser settings to use Phase 10 Scorer.</p></noscript>
