@@ -270,8 +270,8 @@ function titles(l){ const used=new Set(),m=new Map(); [...l].sort((a,b)=>az(a.p,
 const longDay=t=>day(t,{day:"numeric",month:"short",year:"numeric"});
 const TRASH=svg("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5");
 function players(){ const l=played().sort((a,b)=>az(a.p,b.p)),T=titles(l);
-  return `<h1>Players</h1><p class="dim sm" style="margin-bottom:6px">${l.length?"Tap, hold or swipe a name to remove it.":"No names yet. Add your friends here, then just tap their names in a new game."}</p>
-  <div class="rows ppl">${l.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><b class="cut">${esc(x.p.name)}</b><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut">${x.n?`${nth(x.rk)}, ${plural(x.w,"win")} in ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:""}</span>${x.n&&!o?`<span class="wr"><b>${Math.round(x.w/x.n*100)}%</b><span class="dim">win rate</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>
+  return `<h1>Players</h1><p class="dim sm" style="margin-bottom:6px">${l.length?"Swipe a name left to remove it, or tap or hold it.":"No names yet. Add your friends here, then just tap their names in a new game."}</p>
+  <div class="rows ppl">${l.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><span class="del bad" aria-hidden="true">${TRASH}</span><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><b class="cut">${esc(x.p.name)}</b><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut">${x.n?`${nth(x.rk)}, ${plural(x.w,"win")} in ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:""}</span>${x.n&&!o?`<span class="wr"><b>${Math.round(x.w/x.n*100)}%</b><span class="dim">win rate</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>
   <button class="btn" style="margin-top:18px" data-a="sheet" data-v="player">Add a name</button>${tabs()}`; }
 // Saved names that aren't in this game yet, as buttons to tap
 const nameChips=(l,act,on)=>l.length?`<div class="chips names">${l.map(p=>`<button data-a="${act}" data-v="${p.id}" aria-pressed="${on===p.name}">${esc(p.name)}</button>`).join("")}</div>`:"";
@@ -538,7 +538,7 @@ const A={
   // Put a saved player in this game
   addp(id,typed){ const u=U.setup,full=u.sel.length>=MAXP; if(!full){ u.sel.push(id); if(!u.show.includes(id)) u.show.push(id); u.first??=id; }
     save(); $("#app").innerHTML=setup(); $("#before").innerHTML=before(); nextName((full?`${esc(S.players.find(p=>p.id===id).name)} is saved, but this game already has ${MAXP} players.<br>`:"")+playing(),typed===true); },
-  delp(v){ const id=v||U.sheet.id,nm=S.players.find(p=>p.id===id).name; ask({title:`Remove ${esc(nm)}?`,text:"The name leaves your player list. Past games keep their name and scores.",yes:"Remove",bad:true,no:`Keep ${esc(nm)}`,fn(){ ask({title:"Are you really sure?",text:`${esc(nm)}'s title, wins and win rate leave the Players tab. This can't be undone.`,yes:`Yes, remove ${esc(nm)}`,bad:true,no:`Keep ${esc(nm)}`,fn(){ S.players=S.players.filter(p=>p.id!==id); const u=U.setup; if(u){ u.sel=u.sel.filter(x=>x!==id); if(u.first===id) u.first=u.sel[0]??null; } U.bin=null; redraw(); }}); }}); },
+  delp(v){ bubOff(); const id=v||U.sheet.id,nm=S.players.find(p=>p.id===id).name; ask({title:`Remove ${esc(nm)}?`,text:"The name leaves your player list. Past games keep their name and scores.",yes:"Remove",bad:true,no:`Keep ${esc(nm)}`,fn(){ ask({title:"Are you really sure?",text:`${esc(nm)}'s title, wins and win rate leave the Players tab. This can't be undone.`,yes:`Yes, remove ${esc(nm)}`,bad:true,no:`Keep ${esc(nm)}`,fn(){ S.players=S.players.filter(p=>p.id!==id); const u=U.setup; if(u){ u.sel=u.sel.filter(x=>x!==id); if(u.first===id) u.first=u.sel[0]??null; } U.bin=null; redraw(); }}); }}); },
   jname(v){ U.sheet.name=S.players.find(p=>p.id===v).name; U.sheet.err=""; drawSheet(); },
   jph(v){ const x=U.sheet; x.ph=Math.max(1,Math.min(10,x.ph+ +v)); drawSheet(); }, jpt(v){ const x=U.sheet; x.pts=Math.max(0,Math.min(9999,x.pts+ +v)); drawSheet(); },
   jlast(){ const st=replay(G()),i=ranks(st).order.at(-1),x=U.sheet; if(G().mode!=="shared") x.ph=Math.min(10,st.ph[i]+1); x.pts=st.tot[i]; drawSheet(); },
@@ -578,13 +578,22 @@ document.addEventListener("pointercancel",ev=>{ if(!drag||ev.pointerId!==drag.id
 document.addEventListener("keydown",ev=>{ const g=ev.target.closest&&ev.target.closest(".grip"),v={ArrowUp:-1,ArrowDown:1}[ev.key]; if(!g||!v) return; ev.preventDefault();
   const id=g.dataset.id,l=listed(),i=l.findIndex(p=>p.id===id),to=i+v; if(to<0||to>=l.length) return; moveSeat(i,to); $(`.grip[data-id="${id}"]`).focus(); });
 
-// Players tab: swipe left or press and hold shows the trash bin (swipe right hides it), the same as a tap
+// ───────── Players tab: three ways to the trash bin ─────────
+// Tap: the bin shows in the row. Press and hold: a small bin pop-up by the finger. Swipe left: part of the way shows the bin, all the way goes to delete
 let sw=null, noClick=0;
-const swEnd=()=>{ if(sw) clearTimeout(sw.t); sw=null; }, swDo=v=>{ swEnd(); noClick=Date.now()+700; if(U.view==="players"&&!U.sheet&&U.bin!==v){ U.bin=v; render(); } };
-document.addEventListener("pointerdown",ev=>{ const b=ev.target.closest&&ev.target.closest(".pn"); swEnd(); noClick=0; if(!b||ev.button) return; const v=b.dataset.v; sw={id:ev.pointerId,x:ev.clientX,y:ev.clientY,v,t:setTimeout(()=>swDo(v),500)}; });
-document.addEventListener("pointermove",ev=>{ if(!sw||ev.pointerId!==sw.id) return; const dx=ev.clientX-sw.x,dy=ev.clientY-sw.y; if(Math.hypot(dx,dy)>10) clearTimeout(sw.t);
-  if(Math.abs(dx)>36&&Math.abs(dx)>2*Math.abs(dy)) dx<0?swDo(sw.v):swDo(U.bin===sw.v?null:U.bin); });
-document.addEventListener("pointerup",swEnd); document.addEventListener("pointercancel",swEnd);
+const bubOff=()=>{ const b=$(".bub"); if(b) b.remove(); return !!b; };
+function swEnd(){ if(!sw) return; clearTimeout(sw.t); if(sw.on){ sw.b.style.transform=""; sw.row.classList.remove("swipe","full"); } sw=null; }
+function hold(){ if(!sw||U.view!=="players") return; sw.held=true; bubOff(); const p=S.players.find(q=>q.id===sw.v),R=sw.row.getBoundingClientRect(),d=document.createElement("div"); d.className="bub";
+  d.innerHTML=`<button class="bad" data-a="delp" data-v="${p.id}" aria-label="Remove ${esc(p.name)}">${TRASH}<span>Remove ${esc(p.name)}</span></button>`; $("#app").append(d);
+  const w=d.offsetWidth,h=d.offsetHeight; d.style.left=Math.max(12,Math.min(innerWidth-w-12,sw.x-w/2))+"px"; d.style.top=(R.top-h+12>12?R.top-h+12:R.bottom-12)+"px"; }
+document.addEventListener("pointerdown",ev=>{ if(!ev.target.closest) return; if(ev.target.closest(".bub")) return; swEnd(); noClick=bubOff()?Infinity:0;
+  const b=ev.target.closest(".pn"); if(b&&!ev.button) sw={id:ev.pointerId,x:ev.clientX,y:ev.clientY,b,row:b.parentElement,v:b.dataset.v,dx:0,t:setTimeout(hold,500)}; });
+document.addEventListener("pointermove",ev=>{ if(!sw||ev.pointerId!==sw.id||sw.held) return; const dx=ev.clientX-sw.x,dy=ev.clientY-sw.y;
+  if(!sw.on){ if(Math.hypot(dx,dy)<10) return; clearTimeout(sw.t); if(Math.abs(dx)<1.5*Math.abs(dy)) return swEnd(); sw.on=true; sw.row.classList.add("swipe"); try{ sw.b.setPointerCapture(sw.id); }catch(e){} }
+  sw.dx=dx; sw.b.style.transform=`translateX(${Math.min(0,dx)}px)`; sw.row.classList.toggle("full",dx<-sw.row.offsetWidth*.55); });
+document.addEventListener("pointerup",ev=>{ if(!sw||ev.pointerId!==sw.id){ if(noClick===Infinity) noClick=Date.now()+400; return; } const {on,held,dx,v,row}=sw,full=dx<-row.offsetWidth*.55; swEnd(); if(on||held||noClick) noClick=Date.now()+400; if(!on) return;
+  if(full) A.delp(v); else if(dx<-36||dx>36){ const n=dx<0?v:U.bin===v?null:U.bin; if(n!==U.bin){ U.bin=n; render(); } } });
+document.addEventListener("pointercancel",swEnd); addEventListener("scroll",bubOff,{passive:true});
 
 document.addEventListener("click",ev=>{ if(Date.now()<noClick&&ev.target.closest(".ppl")){ noClick=0; return; } if(ev.target.id==="sheet") return closeSheet(); const b=ev.target.closest("[data-a]"); if(b&&!b.disabled) A[b.dataset.a](b.dataset.v); });
 document.addEventListener("input",ev=>{
