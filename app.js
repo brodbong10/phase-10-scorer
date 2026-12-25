@@ -158,7 +158,7 @@ const steps=(n,c)=>`<div class="steps" style="--c:${COL[c]}" aria-hidden="true">
 const stairs=(n,c)=>`<div class="stairs" ${c==null?"":`style="--c:${COL[c]}"`} aria-hidden="true">${Array.from({length:10},(_,k)=>`<i style="--k:${k+1}" class="${k<n?"on":""} ${c==null&&k===9?"hot":""}"></i>`).join("")}</div>`;
 
 function render(top){ $("#app").innerHTML={home,history,stats,players,setup,game,result}[U.view](); drawSheet(false); if(top) scrollTo(0,0); wake(U.view==="game"); }
-function go(view,extra={}){ Object.assign(U,{view,sheet:null,edit:null,scrub:null},extra); render(true); if(view==="result") makePoster(); }
+function go(view,extra={}){ Object.assign(U,{view,sheet:null,edit:null,scrub:null,bin:null},extra); render(true); if(view==="result") makePoster(); }
 function openSheet(t,x={}){ $("#toast").hidden=true; U.sheet={t,...x}; drawSheet(true); $("#sheet .sh").focus({preventScroll:true}); }
 function closeSheet(){ U.sheet=null; render(); }
 function drawSheet(anim){
@@ -268,9 +268,10 @@ function fame(x,l){ const K=CROWN[x.p.t||""],top=k=>x[k]>0&&l.every(y=>y===x||y[
 // Everyone gets a different one while there is a choice, and it moves on after each game played
 function titles(l){ const used=new Set(),m=new Map(); [...l].sort((a,b)=>az(a.p,b.p)).forEach(x=>{ const o=fame(x,l),h=[...x.p.id].reduce((s,c)=>(s*31+c.charCodeAt(0))>>>0,7)+x.n,q=o.map((_,k)=>o[(h+k)%o.length]),t=q.find(y=>!used.has(y[0]))||q[0]; used.add(t[0]); m.set(x.p.id,t); }); return m; }
 const longDay=t=>day(t,{day:"numeric",month:"short",year:"numeric"});
+const TRASH=svg("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5");
 function players(){ const l=played().sort((a,b)=>az(a.p,b.p)),T=titles(l);
-  return `<h1>Players</h1><p class="dim sm" style="margin-bottom:6px">${l.length?"Tap a name to see more.":"No names yet. Add your friends here, then just tap their names in a new game."}</p>
-  <div class="rows ppl">${l.map(x=>{ const [t,c]=T.get(x.p.id); return `<button data-a="info" data-v="${x.p.id}"><span class="grow"><b class="cut">${esc(x.p.name)}</b><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut">${x.n?`${nth(x.rk)}, ${plural(x.w,"win")} in ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:""}</span>${x.n?`<span class="wr"><b>${Math.round(x.w/x.n*100)}%</b><span class="dim">win rate</span></span>`:""}</button>`; }).join("")}</div>
+  return `<h1>Players</h1><p class="dim sm" style="margin-bottom:6px">${l.length?"Tap, hold or swipe a name to remove it.":"No names yet. Add your friends here, then just tap their names in a new game."}</p>
+  <div class="rows ppl">${l.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><b class="cut">${esc(x.p.name)}</b><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut">${x.n?`${nth(x.rk)}, ${plural(x.w,"win")} in ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:""}</span>${x.n&&!o?`<span class="wr"><b>${Math.round(x.w/x.n*100)}%</b><span class="dim">win rate</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>
   <button class="btn" style="margin-top:18px" data-a="sheet" data-v="player">Add a name</button>${tabs()}`; }
 // Saved names that aren't in this game yet, as buttons to tap
 const nameChips=(l,act,on)=>l.length?`<div class="chips names">${l.map(p=>`<button data-a="${act}" data-v="${p.id}" aria-pressed="${on===p.name}">${esc(p.name)}</button>`).join("")}</div>`:"";
@@ -457,10 +458,6 @@ const SH={
   dealer(){ const g=G(),D=dealer(g); return shHead("Who deals this round?","After this, whoever scores the most points in a round deals the next one.")+rows(g.players.map((p,i)=>g.draft[i]?li("deal",i,`<span class="grow">${esc(p.name)}</span>${g.track&&D===i?`<span class="tag">Dealer</span>`:""}`):"").join("")+(g.track?li("deal",-1,"Don't track the dealer"):"")); },
   rounds(){ const g=G(),st=replay(g); return shHead("Correct a round","Tap a round to correct it. Other rounds stay as they are.")+rows(g.rounds.map((r,k)=>`<button data-a="fix" data-v="${k}"><span class="grow"><b>Round ${k+1}</b>${rline(g,st,k)}</span><span class="dim">›</span></button>`).reverse().join("")); },
   people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
-  // Players tab: look only. The one thing you can do here is remove the name, and that asks twice
-  info(x){ const l=played(),y=l.find(q=>q.p.id===x.id),[t,c]=titles(l).get(x.id),f=(k,v)=>`<div style="min-height:44px;padding:8px 0"><span class="grow dim">${k}</span><b>${v}</b></div>`;
-    return shHead(esc(y.p.name))+`<b style="display:block;color:var(--gold)">${t}</b><p style="margin-bottom:10px">${c}</p>`+rows((y.n?f("Win rate",Math.round(y.w/y.n*100)+"%")+f("Wins",`${y.w} of ${plural(y.n,"game")}`)+f("Place by wins",nth(y.rk)):"")+(y.last?f("Last played",y.live?"Playing now":ago(y.last))+f("Joined",longDay(y.first)):""))
-      +`<button class="btn bad" style="margin-top:18px" data-a="delp">Remove ${esc(y.p.name)}</button>`; },
   player(x){ const p=S.players.find(q=>q.id===x.id); x.name??=p?.name??""; if(p) x.ti??=p.t||"";
     return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<input class="txt" style="margin-top:12px" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off" value="${esc(x.name)}"><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(h.first)}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">Funny title</p><div class="chips" style="margin-bottom:20px">${Object.entries(CROWN).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
   join(x){ const g=G(),st=replay(g),rest=saved(g.players.map(q=>q.id)),sh=g.mode==="shared"; x.name??=""; x.ph??=sh?g.rounds.length+1:1; x.pts??=0;
@@ -527,7 +524,8 @@ const A={
   sf(v){ const [k,x]=v.split(":"); U.sf[k]=x; render(); }, pbo(v){ U.sf.open[v]=!U.sf.open[v]; render(); },
   fix(k){ const d=structuredClone(G().rounds[+k]); d.forEach(e=>{ if(e) e.man=true; }); go("game",{edit:{k:+k,draft:d}}); }, editoff(){ go(finished(G())?"result":"game"); },
   deal(v){ const g=G(); g.track=+v>=0; if(g.track) g.ov[g.rounds.length]=+v; save(); closeSheet(); },
-  info(v){ openSheet("info",{id:v}); },
+  // Players tab: tapping a name only shows its trash bin; tapping again hides it
+  bin(v){ U.bin=U.bin===v?null:v; render(); },
   editp(v){ openSheet("player",{id:v}); },
   savep(){ const x=U.sheet,n=tidy(x.name),st=U.view==="setup",old=!x.id&&st&&S.players.find(p=>key(p.name)===key(n));
     if(old&&!U.setup.sel.includes(old.id)) return A.addp(old.id,true);   // typed a name that is already saved: just add that player
@@ -540,7 +538,7 @@ const A={
   // Put a saved player in this game
   addp(id,typed){ const u=U.setup,full=u.sel.length>=MAXP; if(!full){ u.sel.push(id); if(!u.show.includes(id)) u.show.push(id); u.first??=id; }
     save(); $("#app").innerHTML=setup(); $("#before").innerHTML=before(); nextName((full?`${esc(S.players.find(p=>p.id===id).name)} is saved, but this game already has ${MAXP} players.<br>`:"")+playing(),typed===true); },
-  delp(){ const id=U.sheet.id,nm=S.players.find(p=>p.id===id).name; ask({title:`Remove ${esc(nm)}?`,text:"The name leaves your player list. Past games keep their name and scores.",yes:"Remove",bad:true,no:`Keep ${esc(nm)}`,fn(){ ask({title:"Are you really sure?",text:`${esc(nm)}'s title, wins and win rate leave the Players tab. This can't be undone.`,yes:`Yes, remove ${esc(nm)}`,bad:true,no:`Keep ${esc(nm)}`,fn(){ S.players=S.players.filter(p=>p.id!==id); const u=U.setup; if(u){ u.sel=u.sel.filter(x=>x!==id); if(u.first===id) u.first=u.sel[0]??null; } redraw(); }}); }}); },
+  delp(v){ const id=v||U.sheet.id,nm=S.players.find(p=>p.id===id).name; ask({title:`Remove ${esc(nm)}?`,text:"The name leaves your player list. Past games keep their name and scores.",yes:"Remove",bad:true,no:`Keep ${esc(nm)}`,fn(){ ask({title:"Are you really sure?",text:`${esc(nm)}'s title, wins and win rate leave the Players tab. This can't be undone.`,yes:`Yes, remove ${esc(nm)}`,bad:true,no:`Keep ${esc(nm)}`,fn(){ S.players=S.players.filter(p=>p.id!==id); const u=U.setup; if(u){ u.sel=u.sel.filter(x=>x!==id); if(u.first===id) u.first=u.sel[0]??null; } U.bin=null; redraw(); }}); }}); },
   jname(v){ U.sheet.name=S.players.find(p=>p.id===v).name; U.sheet.err=""; drawSheet(); },
   jph(v){ const x=U.sheet; x.ph=Math.max(1,Math.min(10,x.ph+ +v)); drawSheet(); }, jpt(v){ const x=U.sheet; x.pts=Math.max(0,Math.min(9999,x.pts+ +v)); drawSheet(); },
   jlast(){ const st=replay(G()),i=ranks(st).order.at(-1),x=U.sheet; if(G().mode!=="shared") x.ph=Math.min(10,st.ph[i]+1); x.pts=st.tot[i]; drawSheet(); },
@@ -580,7 +578,15 @@ document.addEventListener("pointercancel",ev=>{ if(!drag||ev.pointerId!==drag.id
 document.addEventListener("keydown",ev=>{ const g=ev.target.closest&&ev.target.closest(".grip"),v={ArrowUp:-1,ArrowDown:1}[ev.key]; if(!g||!v) return; ev.preventDefault();
   const id=g.dataset.id,l=listed(),i=l.findIndex(p=>p.id===id),to=i+v; if(to<0||to>=l.length) return; moveSeat(i,to); $(`.grip[data-id="${id}"]`).focus(); });
 
-document.addEventListener("click",ev=>{ if(ev.target.id==="sheet") return closeSheet(); const b=ev.target.closest("[data-a]"); if(b&&!b.disabled) A[b.dataset.a](b.dataset.v); });
+// Players tab: swipe left or press and hold shows the trash bin (swipe right hides it), the same as a tap
+let sw=null, noClick=0;
+const swEnd=()=>{ if(sw) clearTimeout(sw.t); sw=null; }, swDo=v=>{ swEnd(); noClick=Date.now()+700; if(U.view==="players"&&!U.sheet&&U.bin!==v){ U.bin=v; render(); } };
+document.addEventListener("pointerdown",ev=>{ const b=ev.target.closest&&ev.target.closest(".pn"); swEnd(); noClick=0; if(!b||ev.button) return; const v=b.dataset.v; sw={id:ev.pointerId,x:ev.clientX,y:ev.clientY,v,t:setTimeout(()=>swDo(v),500)}; });
+document.addEventListener("pointermove",ev=>{ if(!sw||ev.pointerId!==sw.id) return; const dx=ev.clientX-sw.x,dy=ev.clientY-sw.y; if(Math.hypot(dx,dy)>10) clearTimeout(sw.t);
+  if(Math.abs(dx)>36&&Math.abs(dx)>2*Math.abs(dy)) dx<0?swDo(sw.v):swDo(U.bin===sw.v?null:U.bin); });
+document.addEventListener("pointerup",swEnd); document.addEventListener("pointercancel",swEnd);
+
+document.addEventListener("click",ev=>{ if(Date.now()<noClick&&ev.target.closest(".ppl")){ noClick=0; return; } if(ev.target.id==="sheet") return closeSheet(); const b=ev.target.closest("[data-a]"); if(b&&!b.disabled) A[b.dataset.a](b.dataset.v); });
 document.addEventListener("input",ev=>{
   const t=ev.target;
   if(t.dataset.pts){ const i=+t.dataset.pts; t.value=t.value.replace(/\D/g,""); setPts(draft()[i],t.value===""?null:+t.value); patch(i,true); }
