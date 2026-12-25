@@ -226,10 +226,10 @@ function stats(){
   if(!a.length) return `<h1>Stats</h1>${filt}<p class="dim" style="margin-top:20px">No finished games match these filters.</p>${tabs()}`;
   const P={}; let all=[],best=null,ms=0;
   a.forEach(g=>{const st=replay(g),w=winners(g);ms+=elapsed(g);g.players.forEach((p,i)=>{
-    const q=P[p.id]??={id:p.id,name:p.name,pl:p.pl,n:0,w:0,ph:0,pts:0,best:null,att:Array(10).fill(0),made:Array(10).fill(0),on:Array(10).fill(0),sum:Array(10).fill(0)};
+    const q=P[p.id]??={id:p.id,name:p.name,pl:p.pl,n:0,w:0,rn:0,rw:0,ph:0,pts:0,best:null,att:Array(10).fill(0),made:Array(10).fill(0),on:Array(10).fill(0),sum:Array(10).fill(0)};
     q.n++; q.ph+=st.ph[i]; q.pts+=st.tot[i]; all.push(st.tot[i]); q.best=q.best==null?st.tot[i]:Math.min(q.best,st.tot[i]);
     if(w.includes(i)){q.w++; if(!best||st.tot[i]<best.v) best={v:st.tot[i],name:p.name};}
-    g.rounds.forEach((r,k)=>{const e=r[i],ph=st.hist[k].ph[i]; if(!e||ph>=10) return; q.on[ph]++; q.sum[ph]+=e.pts;
+    g.rounds.forEach((r,k)=>{const e=r[i],ph=st.hist[k].ph[i]; if(e){ q.rn++; if(e.pts===0) q.rw++; } if(!e||ph>=10) return; q.on[ph]++; q.sum[ph]+=e.pts;
       if(g.mode==="classic"){ q.att[ph]++; if(st.hist[k+1].ph[i]>ph) q.made[ph]++; }});});});
   const L=Object.values(P).sort((x,y)=>y.w-x.w||y.w/y.n-x.w/x.n||x.pts/x.n-y.pts/y.n);
   const card=(p,k)=>{ const open=f.open[p.id],mx=Math.max(1,...p.sum.map((s,j)=>p.on[j]?s/p.on[j]:0));
@@ -237,7 +237,7 @@ function stats(){
     const bars=Array.from({length:10},(_,j)=>{ const rate=f.pb==="rate",has=rate?p.att[j]:p.on[j],v=!has?null:rate?Math.round(100*p.made[j]/p.att[j]):Math.round(p.sum[j]/p.on[j]);
       return `<div class="pb"><span class="dim">Phase ${j+1}</span><div class="trk"><i style="width:${v==null?0:rate?v:100*v/mx}%;background:${COL[p.pl]}"></i></div><b>${v==null?"–":rate?v+"%":v}</b></div>`; }).join("");
     return `<div class="card"><div class="row"><b class="grow cut" style="font-size:21px">${esc(p.name)}</b><span class="dim sm">${nth(k+1)}</span></div>${steps(Math.round(p.ph/p.n),p.pl)}
-      <div class="kv">${kv("Wins",`${p.w} of ${p.n}`)}${kv("Win rate",Math.round(100*p.w/p.n)+"%")}${kv("Average score",Math.round(p.pts/p.n))}${kv("Average phases",(p.ph/p.n).toFixed(p.ph%p.n?1:0))}${kv("Best score",p.best)}${kv("Games played",p.n)}</div>
+      <div class="kv">${kv("Games won",`${p.w} of ${p.n}`)}${kv("Game win rate",Math.round(100*p.w/p.n)+"%")}${kv("Rounds won",`${p.rw} of ${p.rn}`)}${kv("Round win rate",p.rn?Math.round(100*p.rw/p.rn)+"%":"–")}${kv("Average score",Math.round(p.pts/p.n))}${kv("Average phases",(p.ph/p.n).toFixed(p.ph%p.n?1:0))}${kv("Best score",p.best)}${kv("Games played",p.n)}</div>
       <button class="pbh" data-a="pbo" data-v="${p.id}" aria-expanded="${!!open}"><span>Phase breakdown</span><span>${open?"Hide":"Show"}</span></button>
       ${open?`${chips("pb",[["rate","Success rate"],["pts","Average points"]])}<p class="dim sm" style="margin:8px 0 4px">${f.pb==="rate"?"How often the phase was made in a round spent on it. Classic games only.":"Points scored in rounds spent on that phase. Lower is better."}</p>${bars}`:""}</div>`; };
   return `<h1>Stats</h1>${filt}<div class="facts dim sm"><span><b>${a.length}</b>${a.length===1?"game":"games"}</span><span><b>${Math.round(all.reduce((x,y)=>x+y,0)/all.length)}</b>average score</span><span><b>${hms(ms/a.length)}</b>average game</span></div>
@@ -248,12 +248,13 @@ function stats(){
 // ───────── New game (one screen) ─────────
 const free=(used,want)=>!used.includes(want)?want:[0,1,2,3,4,5,6,7].find(i=>!used.includes(i))??want;
 // ───────── Players: everyone who has ever been added ─────────
+// rn / rw = rounds played and won (0 points = won the round) in finished games, shown as the big %. Rank and class use whole games.
 // n = finished games, w = wins, last / first = newest and oldest game, live = in a game right now, rk = place by wins (then win rate)
 const az=(a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:"base",numeric:true});
 // upto = the ranking as it was right after that game; without = right before it. Neither: as it is now
-function played(upto,without){ const gs=upto?S.games.filter(x=>x.start<upto.start||(x===upto&&!without)):S.games, m=new Map(S.players.map(p=>[p.id,{p,n:0,w:0,last:0,first:0,live:false,champ:false,tail:false,on:0,ow:0,mv:0,zero:0,big:0,aw:0}])), fin1=byDate(gs.filter(finished))[0];
+function played(upto,without){ const gs=upto?S.games.filter(x=>x.start<upto.start||(x===upto&&!without)):S.games, m=new Map(S.players.map(p=>[p.id,{p,n:0,w:0,last:0,first:0,live:false,champ:false,tail:false,on:0,ow:0,mv:0,zero:0,big:0,aw:0,rn:0,rw:0}])), fin1=byDate(gs.filter(finished))[0];
   gs.forEach(g=>{ const f=finished(g),w=f?winners(g):[],o=g===fin1?ranks(replay(g)):null,low=o&&Math.max(...o.rank); g.players.forEach((q,i)=>{ const x=m.get(q.id); if(!x) return; if(f){ x.n++; if(w.includes(i)) x.w++; if(g!==fin1){ x.on++; if(w.includes(i)) x.ow++; } } else x.live=true;
-    g.rounds.forEach(q=>{ const e=q[i]; if(e){ if(e.pts===0) x.zero++; x.big=Math.max(x.big,e.pts); x.aw+=awUsed(e); } }); x.last=Math.max(x.last,g.start); x.first=x.first?Math.min(x.first,g.start):g.start; if(o){ x.champ=w.includes(i); x.tail=!x.champ&&o.rank[i]===low; } }); });
+    g.rounds.forEach(q=>{ const e=q[i]; if(e){ if(f){ x.rn++; if(e.pts===0) x.rw++; } if(e.pts===0) x.zero++; x.big=Math.max(x.big,e.pts); x.aw+=awUsed(e); } }); x.last=Math.max(x.last,g.start); x.first=x.first?Math.min(x.first,g.start):g.start; if(o){ x.champ=w.includes(i); x.tail=!x.champ&&o.rank[i]===low; } }); });
   const l=[...m.values()],r=l.filter(x=>x.n),better=(a,b)=>a.w>b.w||(a.w===b.w&&a.w/a.n>b.w/b.n); r.forEach(x=>x.rk=1+r.filter(y=>better(y,x)).length);
   // mv = places gained or lost because of the last finished game, among everyone who had already finished one before it
   if(upto) l.forEach(x=>x.then=true);
@@ -261,7 +262,7 @@ function played(upto,without){ const gs=upto?S.games.filter(x=>x.start<upto.star
 const daysAgo=t=>Math.round((new Date().setHours(0,0,0,0)-new Date(t).setHours(0,0,0,0))/864e5);
 const ago=t=>{ const d=daysAgo(t); return d<1?"today":d===1?"yesterday":d<31?d+" days ago":day(t,{day:"numeric",month:"short",year:"numeric"}); };
 // Classes, from finished games only: Newbie (none yet), Noob (no wins or under 15%), Pro (3+ games and 40% or more), Intermediate (the rest)
-const CLASS={pro:["Pros","Pro","Wins 40% or more, 3 games at least"],mid:["Intermediate","Intermediate","Wins now and then"],noob:["Noobs","Noob","No wins yet, or hardly any"],newbie:["Newbies","Newbie","No finished game yet"]}, LEVEL=["newbie","noob","mid","pro"];
+const CLASS={pro:["Pros","Pro","Wins 40% of games or more, 3 games at least"],mid:["Intermediate","Intermediate","Wins a game now and then"],noob:["Noobs","Noob","No game wins yet, or hardly any"],newbie:["Newbies","Newbie","No finished game yet"]}, LEVEL=["newbie","noob","mid","pro"];
 const cls=x=>!x.n?"newbie":!x.w||x.w/x.n<.15?"noob":x.n>=3&&x.w/x.n>=.4?"pro":"mid";
 // Funny titles. King or Queen is picked by the user, never guessed from a name; without a pick a Pro is a Ruler and a Noob a Boss. Intermediate is always a Boss
 const crown=(c,t)=>c==="mid"?"Boss":t==="k"?"King":t==="q"?"Queen":c==="pro"?"Ruler":"Boss";
@@ -286,7 +287,7 @@ const longDay=t=>day(t,{day:"numeric",month:"short",year:"numeric"});
 const TRASH=svg("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5");
 function players(){ const l=played().sort((a,b)=>az(a.p,b.p)),T=titles(l);
   return `<h1>Players</h1><p class="dim sm" style="margin-bottom:6px">${l.length?"Swipe a name left to remove it, or tap or hold it.":"No names yet. Add your friends here, then just tap their names in a new game."}</p>
-  ${["pro","mid","noob","newbie"].map(k=>{ const v=l.filter(x=>cls(x)===k); return v.length?`<h2 class="cl ${k}">${CLASS[k][0]} <span>${v.length}</span></h2><p class="dim sm">${CLASS[k][2]}</p><div class="rows ppl">${v.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><span class="del bad" aria-hidden="true">${TRASH}</span><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><b class="cut">${esc(x.p.name)}</b><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut">${x.n?`${nth(x.rk)}${arrow(x.mv)}, ${plural(x.w,"win")} in ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:""}</span>${x.n&&!o?`<span class="wr"><b>${Math.round(x.w/x.n*100)}%</b><span class="dim">win rate</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>`:""; }).join("")}
+  ${["pro","mid","noob","newbie"].map(k=>{ const v=l.filter(x=>cls(x)===k); return v.length?`<h2 class="cl ${k}">${CLASS[k][0]} <span>${v.length}</span></h2><p class="dim sm">${CLASS[k][2]}</p><div class="rows ppl">${v.map(x=>{ const [t,c]=T.get(x.p.id); const o=U.bin===x.p.id; return `<div><span class="del bad" aria-hidden="true">${TRASH}</span><button class="pn" data-a="bin" data-v="${x.p.id}" aria-expanded="${o}"><span class="grow"><b class="cut">${esc(x.p.name)}</b><b class="ti cut">${t}</b><span class="cut">${c}</span>${x.last?`<span class="dim cut">${x.n?`${nth(x.rk)}${arrow(x.mv)}, ${plural(x.w,"win")} in ${plural(x.n,"game")}, `:""}${x.live?"playing now":"played "+ago(x.last)}</span>`:""}</span>${x.rn&&!o?`<span class="wr"><b>${Math.round(x.rw/x.rn*100)}%</b><span class="dim">rounds won</span></span>`:""}</button>${o?`<button class="ib bad" data-a="delp" data-v="${x.p.id}" aria-label="Remove ${esc(x.p.name)}">${TRASH}</button>`:""}</div>`; }).join("")}</div>`:""; }).join("")}
   <button class="btn" style="margin-top:18px" data-a="sheet" data-v="player">Add a name</button>${tabs()}`; }
 // Saved names that aren't in this game yet, as buttons to tap
 const nameChips=(l,act,on)=>l.length?`<div class="chips names">${l.map(p=>`<button data-a="${act}" data-v="${p.id}" aria-pressed="${on===p.name}">${esc(p.name)}</button>`).join("")}</div>`:"";
@@ -554,7 +555,7 @@ const A={
   // Put a saved player in this game
   addp(id,typed){ const u=U.setup,full=u.sel.length>=MAXP; if(!full){ u.sel.push(id); if(!u.show.includes(id)) u.show.push(id); u.first??=id; }
     save(); $("#app").innerHTML=setup(); $("#before").innerHTML=before(); nextName((full?`${esc(S.players.find(p=>p.id===id).name)} is saved, but this game already has ${MAXP} players.<br>`:"")+playing(),typed===true); },
-  delp(v){ bubOff(); const id=v||U.sheet.id,nm=S.players.find(p=>p.id===id).name; ask({title:`Remove ${esc(nm)}?`,text:"The name leaves your player list. Past games keep their name and scores.",yes:"Remove",bad:true,no:`Keep ${esc(nm)}`,fn(){ ask({title:"Are you really sure?",text:`${esc(nm)}'s title, wins and win rate leave the Players tab. This can't be undone.`,yes:`Yes, remove ${esc(nm)}`,bad:true,no:`Keep ${esc(nm)}`,fn(){ S.players=S.players.filter(p=>p.id!==id); const u=U.setup; if(u){ u.sel=u.sel.filter(x=>x!==id); if(u.first===id) u.first=u.sel[0]??null; } U.bin=null; redraw(); }}); }}); },
+  delp(v){ bubOff(); const id=v||U.sheet.id,nm=S.players.find(p=>p.id===id).name; ask({title:`Remove ${esc(nm)}?`,text:"The name leaves your player list. Past games keep their name and scores.",yes:"Remove",bad:true,no:`Keep ${esc(nm)}`,fn(){ ask({title:"Are you really sure?",text:`${esc(nm)}'s title, wins and rounds won leave the Players tab. This can't be undone.`,yes:`Yes, remove ${esc(nm)}`,bad:true,no:`Keep ${esc(nm)}`,fn(){ S.players=S.players.filter(p=>p.id!==id); const u=U.setup; if(u){ u.sel=u.sel.filter(x=>x!==id); if(u.first===id) u.first=u.sel[0]??null; } U.bin=null; redraw(); }}); }}); },
   jname(v){ U.sheet.name=S.players.find(p=>p.id===v).name; U.sheet.err=""; drawSheet(); },
   jph(v){ const x=U.sheet; x.ph=Math.max(1,Math.min(10,x.ph+ +v)); drawSheet(); }, jpt(v){ const x=U.sheet; x.pts=Math.max(0,Math.min(9999,x.pts+ +v)); drawSheet(); },
   jlast(){ const st=replay(G()),i=ranks(st).order.at(-1),x=U.sheet; if(G().mode!=="shared") x.ph=Math.min(10,st.ph[i]+1); x.pts=st.tot[i]; drawSheet(); },

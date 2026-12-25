@@ -1,5 +1,5 @@
 // Phase 10 Scorer offline cache. Bump VERSION whenever any app file changes.
-const VERSION = "p10s-v31";
+const VERSION = "p10s-v32";
 const FILES = ["./", "index.html", "app.js", "lines.js", "manifest.webmanifest", "logo.webp", "logo-180.png", "logo-192.png", "logo-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys()
