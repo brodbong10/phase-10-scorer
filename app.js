@@ -166,9 +166,9 @@ const steps=(n,c)=>`<div class="steps" style="--c:${COL[c]}" aria-hidden="true">
 const stairs=(n,c)=>`<div class="stairs" ${c==null?"":`style="--c:${COL[c]}"`} aria-hidden="true">${Array.from({length:10},(_,k)=>`<i style="--k:${k+1}" class="${k<n?"on":""} ${c==null&&k===9?"hot":""}"></i>`).join("")}</div>`;
 
 // Friends app: looking only. Every button that isn't on this list is taken off the page, and tapping can't run anything else either
-const LOOK=new Set("tab open close yes sf pbo share pshare psg psp psend openfile update".split(" ")), may=a=>!GUEST||LOOK.has(a);
+const LOOK=new Set("tab open close yes sf pbo share pshare psg psp psend update".split(" ")), may=a=>!GUEST||LOOK.has(a);
 function lookOnly(el){ if(GUEST) el.querySelectorAll("[data-a]").forEach(b=>{ if(may(b.dataset.a)) return; if(b.closest(".head")){ b.removeAttribute("data-a"); b.removeAttribute("data-v"); b.style.visibility="hidden"; } else b.remove(); }); }
-function render(top){ $("#app").innerHTML={home,history,stats,players,share:shareTab,setup,game,result}[U.view](); lookOnly($("#app")); drawSheet(false); if(top) scrollTo(0,0); wake(U.view==="game"); }
+function render(top){ $("#app").innerHTML={home,history:historyTab,stats,players,share:shareTab,setup,game,result}[U.view](); lookOnly($("#app")); drawSheet(false); if(top) scrollTo(0,0); wake(U.view==="game"); }
 function go(view,extra={}){ Object.assign(U,{view,sheet:null,edit:null,scrub:null,bin:null},extra); render(true); if(view==="result") makePoster(); if(view==="home") fresh(); }
 function openSheet(t,x={}){ $("#toast").hidden=true; U.sheet={t,...x}; drawSheet(true);
   // Adding a name: the box is ready to type in at once (user's wish, also when saved names are shown above it)
@@ -186,12 +186,12 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(U.view==="game"); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=60;   // the same number as in sw.js
+const VER=61;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
   if(v<=VER) return asked&&toast(`You have the newest version, ${VER}`);
-  if(!asked&&(U.sheet||["game","setup","share"].includes(U.view)||$("#pickf")||document.hidden)) return;
+  if(!asked&&(U.sheet||["game","setup","share"].includes(U.view)||document.hidden)) return;
   try{ const k="p10s-tried",t=JSON.parse(sessionStorage.getItem(k)||"[]"); if(!asked&&t[0]===v&&Date.now()-t[1]<6e4) return; sessionStorage.setItem(k,JSON.stringify([v,Date.now()])); }catch(e){ if(!asked) return; }
   location.reload();
 }
@@ -204,8 +204,8 @@ const byDate=a=>a.sort((x,y)=>y.start-x.start), done=()=>byDate(S.games.filter(f
 const day=(t,o={day:"numeric",month:"short"})=>new Date(t).toLocaleDateString("en-GB",o), clockAt=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 function home(){
   if(GUEST){ const any=S.games.length||S.players.length,t=+localStorage.getItem(KEY+".made"); return `<div class="home"><img class="logo" src="logo.webp" width="960" height="630" alt=""><h1>Phase <span>10</span> Scorer</h1></div>
-    <p class="dim" style="text-align:center;margin:-10px 0 18px">${any?`View only${t?`. Scores of ${longDay(t)}, ${clockAt(t)}`:""}`:"View only. Tap the link you were sent to see the scores."}</p>
-    ${topThree()}<button class="btn" style="margin-top:22px" data-a="openfile">Open a file with photos</button>${tabs()}`; }
+    <p class="dim" style="text-align:center;margin:-10px 0 18px">${any?`View only${t?`. Scores of ${longDay(t)}, ${clockAt(t)}`:""}`:LINKBAD?"This link isn't complete, so the scores can't be shown. Ask for a new one.":"View only. Tap the link you were sent to see the scores."}</p>${any&&LINKBAD?`<p class="bad sm" style="text-align:center;margin:-10px 0 18px">The last link you tapped isn't complete. These are the scores from before.</p>`:""}
+    ${topThree()}${tabs()}`; }
   const last=done().find(g=>!g.hidden);   // a deleted game leaves home, but stays in history and stats
   return `<div class="home"><div class="row" style="justify-content:flex-end;height:0"><button class="ib" style="margin-top:44px;position:relative;z-index:1" data-a="sheet" data-v="menu" aria-label="Settings and backup">${MORE}</button></div><img class="logo" src="logo.webp" width="960" height="630" alt=""><h1>Phase <span>10</span> Scorer</h1></div>
   ${STORE_OK?"":`<p class="bad" style="margin-bottom:14px">This browser is blocking saved data, so games will be lost when you close it.</p>`}
@@ -238,7 +238,7 @@ function standRows(g,fun,rv){
 }
 // Every finished game, newest first, under a month heading: the day, start and end time, length, rounds, mode and
 // winning score. Games deleted from the home screen stay here (only "Delete forever" removes them).
-function history(){
+function historyTab(){
   const a=done(); const add=`<button class="btn" style="margin-top:22px" data-a="sheet" data-v="past">Add games from text</button>`; if(!a.length) return `<h1>History</h1><p class="dim">Finished games will appear here.</p>${add}${tabs()}`;
   let out="",mo="";
   a.forEach(g=>{ const m=day(g.start,{month:"long",year:"numeric"}),st=replay(g),w=winners(g),end=g.endAt||g.start+g.off+elapsed(g);
@@ -545,7 +545,7 @@ async function giveFile(blob,name,title){
 const tick=on=>`<b class="tk${on?" on":""}" aria-hidden="true">${on?"✓":""}</b>`;
 const inGames=()=>new Set(S.games.filter(g=>U.sh.g.has(g.id)).flatMap(g=>g.players.map(p=>p.id)));
 function shareTab(){
-  const a=done(),u=U.sh??={g:new Set(a.map(g=>g.id)),p:new Set(S.players.map(p=>p.id))},must=inGames(),L=[...S.players].sort(az),n=L.filter(p=>must.has(p.id)||u.p.has(p.id)),pics=n.filter(p=>p.photo).length;
+  const a=done(),u=U.sh??={g:new Set(a.map(g=>g.id)),p:new Set(S.players.map(p=>p.id)),pic:true},must=inGames(),L=[...S.players].sort(az),n=L.filter(p=>must.has(p.id)||u.p.has(p.id)),pics=n.filter(p=>p.photo).length;
   const chip=(k,t,on)=>`<button data-a="shg" data-v="${k}" aria-pressed="${on}">${t}</button>`,all=u.g.size===a.length;
   if(!L.length&&!a.length) return `<h1>Share</h1><p class="dim">Nothing to share yet. Add players or finish a game first.</p>${tabs()}`;
   return `<h1>Share</h1><p class="dim sm">Your friends tap the link and see the names, titles, win rates and every round. They can only look.</p>
@@ -553,37 +553,40 @@ function shareTab(){
   <div class="rows" style="margin-top:6px">${a.map(g=>`<button data-a="shgame" data-v="${g.id}" aria-pressed="${u.g.has(g.id)}"><span class="grow"><b class="cut">${esc(names(winners(g).map(i=>g.players[i].name)))} won, ${day(g.start,{weekday:"short",day:"numeric",month:"short"})}</b><span class="dim sm cut">${plural(g.rounds.length,"round")}, ${esc(g.players.map(p=>p.name).join(", "))}</span></span>${tick(u.g.has(g.id))}</button>`).join("")}</div>
   <p class="dim sm" style="margin-top:10px">Titles, ranks and win rates come from the games. Send all games to show the same numbers as yours.</p>`:""}
   ${L.length?`<h2>Players <span class="dim sm">${n.length} of ${L.length}</span></h2>${must.size?`<p class="dim sm" style="margin-bottom:10px">Everyone in a chosen game comes along.</p>`:""}<div class="chips">${L.map(p=>`<button data-a="shp" data-v="${p.id}" aria-pressed="${must.has(p.id)||u.p.has(p.id)}">${esc(p.name)}</button>`).join("")}</div>`:""}
+  ${pics?`<h2>Photos</h2><div class="chips"><button data-a="shpic" data-v="1" aria-pressed="${u.pic}">With photos</button><button data-a="shpic" data-v="" aria-pressed="${!u.pic}">Without photos</button></div><p class="dim sm" style="margin-top:10px">Photos travel small, and make the link longer.</p>`:""}
   <button class="btn pri" style="margin-top:26px" data-a="shlink" ${n.length||u.g.size?"":"disabled"}>${n.length||u.g.size?`Send the link: ${[u.g.size?plural(u.g.size,"game"):"",n.length?plural(n.length,"player"):""].filter(Boolean).join(", ")}`:"Choose something to share"}</button>
-  ${pics?`<button class="btn" data-a="shsend">Send a file with the photos too</button><p class="dim sm" style="margin-top:10px">Photos are too big for a link. Your friends save the file and open it in the friends app once. After that the photos stay, and links are enough.</p>`:""}${tabs()}`;
+  ${tabs()}`;
 }
-function shareData(){ const u=U.sh,must=inGames(); return {share:1,made:Date.now(),v:2,players:S.players.filter(p=>must.has(p.id)||u.p.has(p.id)).map(p=>({...p})),
+function shareData(){ const u=U.sh,must=inGames(); return {share:1,made:Date.now(),v:2,players:S.players.filter(p=>must.has(p.id)||u.p.has(p.id)).map(({photo,...p})=>u.pic&&photo?{...p,photo}:p),
   games:done().filter(g=>u.g.has(g.id)).map(({lock,hidden,...g})=>({...g,draft:newLine(g)}))}; }
-// ───────── The link: everything except the photos, packed behind the # of the friends app's address (that part never leaves the phone it is opened on) ─────────
-// p = players [id,name,colour,king or queen,1 = not on the Players list], g = games, a score = points*8 + 4 if the phase was made + steals, -1 = had not joined yet
+// ───────── The link: everything, with small photos, packed behind the # of the friends app's address (that part never leaves the phone it is opened on) ─────────
+// p = players [id,name,colour,king or queen,1 = not on the Players list], f = small photos in the same order, g = games, a score = points*8 + 4 if the phase was made + steals, -1 = had not joined yet
 const b64=u=>btoa(Array.from(u,c=>String.fromCharCode(c)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""), unb64=t=>Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
 const pipe=async(u,T)=>new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(T)).arrayBuffer());
+const JPG="data:image/jpeg;base64,";
+async function tiny(u,z=64,q=.45){ try{ const i=new Image(); i.src=u; await i.decode(); const c=document.createElement("canvas"); c.width=c.height=z; const x=c.getContext("2d"); x.imageSmoothingQuality="high"; x.drawImage(i,0,0,z,z); return c.toDataURL("image/jpeg",q).slice(JPG.length); }catch(e){ return 0; } }
 async function packShare(d){
-  const P=d.players.map(p=>[p.id,p.name,p.pl,p.t||""]),at=q=>{ let i=P.findIndex(p=>p[0]===q.id); if(i<0) i=P.push([q.id,q.name,q.pl,"",1])-1; return i; },sec=x=>x==null?-1:Math.round(x/1000);
+  const P=d.players.map(p=>[p.id,p.name,p.pl,p.t||""]),at=q=>{ let i=P.findIndex(p=>p[0]===q.id); if(i<0) i=P.push([q.id,q.name,q.pl,"",1])-1; return i; },F=await Promise.all(d.players.map(p=>p.photo?tiny(p.photo):0)),sec=x=>x==null?-1:Math.round(x/1000);
   const g=d.games.map(g=>[g.id,g.start,g.endAt?sec(g.endAt-g.start):-1,sec(g.off),(g.ended?1:0)+(g.nt?2:0)+(g.track?4:0)+(g.mode==="shared"?8:0),g.first,g.players.map(p=>[at(p),p.pl,...(p.join?[p.join.k,sec(p.join.t-g.start),p.join.ph,p.join.pts]:[])]),g.rounds.map(r=>r.map(e=>e?e.pts*8+(e.done?4:0)+(e.aw||0):-1)),g.rt.map(sec),g.ov,g.phases.every((p,i)=>p===STD[i])?0:g.phases]);
-  const u=new TextEncoder().encode(JSON.stringify({m:d.made,p:P,g})); return window.CompressionStream?"1"+b64(await pipe(u,new CompressionStream("deflate"))):"0"+b64(u);
+  const u=new TextEncoder().encode(JSON.stringify({m:d.made,p:P,g,f:F})); return window.CompressionStream?"1"+b64(await pipe(u,new CompressionStream("deflate"))):"0"+b64(u);
 }
 async function unpackShare(t){
-  let u=unb64(t.slice(1)); if(t[0]==="1") u=await pipe(u,new DecompressionStream("deflate")); const {m,p,g}=JSON.parse(new TextDecoder().decode(u)),ms=x=>x<0?null:x*1000;
-  return {share:1,made:m,players:p.filter(x=>!x[4]).map(([id,name,pl,t])=>({id,name,pl,t})),games:g.map(([id,start,end,off,f,first,ps,R,rt,ov,ph])=>({id,start,endAt:end<0?null:start+end*1000,off:ms(off),ended:!!(f&1),nt:!!(f&2),track:!!(f&4),mode:f&8?"shared":"classic",first,ov,phases:ph||[],
+  let u=unb64(t.slice(1)); if(t[0]==="1") u=await pipe(u,new DecompressionStream("deflate")); const {m,p,g,f=[]}=JSON.parse(new TextDecoder().decode(u)),ms=x=>x<0?null:x*1000;
+  return {share:1,made:m,players:p.map((x,i)=>[...x.slice(0,4),f[i],x[4]]).filter(x=>!x[5]).map(([id,name,pl,t,ph])=>({id,name,pl,t,...(ph?{photo:JPG+ph}:{})})),games:g.map(([id,start,end,off,f,first,ps,R,rt,ov,ph])=>({id,start,endAt:end<0?null:start+end*1000,off:ms(off),ended:!!(f&1),nt:!!(f&2),track:!!(f&4),mode:f&8?"shared":"classic",first,ov,phases:ph||[],
     players:ps.map(([i,pl,k,t,jp,pts])=>({id:p[i][0],name:p[i][1],pl,...(k==null?{}:{join:{k,t:start+t*1000,ph:jp,pts}})})),rounds:R.map(r=>r.map(e=>e<0?null:{pts:e>>3,done:!!(e&4),aw:e&3})),rt:rt.map(ms)}))};
 }
-async function openLink(){ const t=location.hash.match(/^#s=([01][\w-]+)/); if(!GUEST||!t) return; NAV.replaceState(null,"",location.pathname);
-  let raw,d; try{ raw=await unpackShare(t[1]); d=clean(raw); }catch(e){ return toast("This link isn't complete. Ask for it again"); } showShared(d,raw); }
-// Friends app: what is opened takes the place of what was there. Photos that came before stay when the new one has none (a link never has)
+async function openLink(){ const t=location.hash.match(/^#s=([01][\w-]+)/); if(!GUEST||!t) return;
+  let raw,d; try{ raw=await unpackShare(t[1]); d=clean(raw); }catch(e){ LINKBAD=true; render(); return; }
+  showShared(d,raw); try{ history.replaceState(null,"",location.pathname); }catch(e){} }   // the address is only cleaned once everything is in
+let LINKBAD=false;
+// Friends app: what is opened takes the place of what was there. Photos that came before stay when the new one has none
 function showShared(d,raw){
-  if(!raw.share) return toast("That file isn't from the Share tab");
-  const nG=d.games.length,nP=d.players.length,made=Math.round(+raw.made)||0,was=+localStorage.getItem(KEY+".made")||0,put=()=>{
+  LINKBAD=false; const nG=d.games.length,nP=d.players.length,made=Math.round(+raw.made)||0,was=+localStorage.getItem(KEY+".made")||0,put=()=>{
     S.players.forEach(o=>{ const p=o.photo&&d.players.find(x=>key(x.name)===key(o.name)); if(p&&!p.photo) p.photo=o.photo; });
     try{ localStorage.setItem(KEY,JSON.stringify(d)); localStorage.setItem(KEY+".made",made); }catch(e){ return toast("No space left on this device"); }
     S=d; U.sf=undefined; go("home",{gid:null}); toast(`Showing ${names([nG?plural(nG,"game"):"",nP?plural(nP,"player"):""].filter(Boolean))||"an empty file"}`); };
   made&&made<was?ask({title:"These scores are older",text:`They were sent on ${longDay(made)} at ${clockAt(made)}. The one you see now is newer.`,yes:"Show the older one",fn:put}):put();
 }
-const pickFile=fn=>{ $("#pickf")?.remove(); const f=document.createElement("input"); f.type="file"; f.id="pickf"; f.hidden=true; f.accept=".json,.txt,application/json,text/plain"; document.body.append(f); f.onchange=async()=>{ const file=f.files[0]; f.remove(); if(!file) return; let raw,d; try{ raw=JSON.parse(await file.text()); d=clean(raw); }catch(e){ return toast("That file isn't from Phase 10 Scorer"); } fn(d,raw); }; f.click(); };
 
 // ───────── Players as a picture ─────────
 const KINDS=["pro","mid","noob","newbie"];
@@ -658,23 +661,19 @@ const A={
   close:closeSheet, tab:v=>{ U.sh=null; go(v); },
   // Share tab
   shg(v){ const a=done(); U.sh.g=new Set(v==="all"?a.map(g=>g.id):v==="last"?[a[0].id]:[]); render(); },
+  shpic(v){ U.sh.pic=!!v; render(); },
   shgame(v){ const s=U.sh.g; s.delete(v)||s.add(v); render(); },
   shp(v){ if(inGames().has(v)) return toast(`${S.players.find(p=>p.id===v).name} played in a chosen game, so comes along`); const s=U.sh.p; s.delete(v)||s.add(v); render(); },
-  // Not every phone can send a .json file, so the same file goes as .txt there
-  shsend(){ const t=JSON.stringify(shareData()),n=`Phase 10 share ${new Date().toISOString().slice(0,10)}`,can=(e,m)=>{ try{ return !!navigator.canShare?.({files:[new File(["{}"],"a"+e,{type:m})]}); }catch(_){ return false; } },txt=!can(".json","application/json")&&can(".txt","text/plain");
-    giveFile(new Blob([t],{type:txt?"text/plain":"application/json"}),n+(txt?".txt":".json"),"Phase 10 Scorer").then(ok=>ok&&toast("Ready. Your friend opens it in the friends app")); },
-  openfile(){ pickFile(showShared); },
-  async pastego(){ try{ const t=await navigator.clipboard.readText(); if(t.trim()) $("#pgame").value=t; }catch(e){ return toast("Hold the box and tap Paste"); } A.pastok(); },
-  async shlink(){ let url; try{ url=new URL("friends.html",location.href).href+"#s="+await packShare(shareData()); }catch(e){ return toast("The link could not be made. Send the file instead"); }
+  async shlink(){ let url; try{ url=new URL("friends.html",location.href).href+"#s="+await packShare(shareData()); }catch(e){ return toast("The link could not be made. Try fewer games"); }
     if(navigator.share){ try{ return await navigator.share({title:"Phase 10 scores",url}); }catch(e){ if(e.name==="AbortError") return; } }
-    try{ await navigator.clipboard.writeText(url); toast("Link copied. Paste it in a message"); }catch(e){ toast("Couldn't share the link. Send the file instead"); } },
+    try{ await navigator.clipboard.writeText(url); toast("Link copied. Paste it in a message"); }catch(e){ toast("Couldn't share the link. Try again"); } },
   // Players tab, Share: groups, several or one
   pshare(){ openSheet("people2",{sel:new Set(S.players.map(p=>p.id))}); makePeople(U.sheet); },
   psg(v){ const x=U.sheet,l=played(),all=x.sel.size===l.length; if(v==="all"||v==="none") x.sel=new Set(v==="all"?l.map(y=>y.p.id):[]);
     else { const ids=l.filter(y=>cls(y)===v).map(y=>y.p.id); if(all) x.sel=new Set(ids); else { const on=ids.every(i=>x.sel.has(i)); ids.forEach(i=>on?x.sel.delete(i):x.sel.add(i)); } } makePeople(x); drawSheet(); },
   psp(v){ const x=U.sheet; x.sel.delete(v)||x.sel.add(v); makePeople(x); drawSheet(); },
   psend(){ const x=U.sheet; if(x.pic) giveFile(x.pic,"Phase 10 players.png","Phase 10 players"); },
-  psapp(){ const s=U.sheet.sel; U.sh={g:new Set(done().filter(g=>g.players.some(p=>s.has(p.id))).map(g=>g.id)),p:new Set(s)}; go("share"); }, sheet(v){
+  psapp(){ const s=U.sheet.sel; U.sh={g:new Set(done().filter(g=>g.players.some(p=>s.has(p.id))).map(g=>g.id)),p:new Set(s),pic:true}; go("share"); }, sheet(v){
     if(v==="endq") return ask({title:"End the game now?",text:"The player with the most phases wins. Fewer points breaks a tie.",yes:"End game",fn(){const g=G();g.ended=true;stopClock(g);g.draft=newLine(g);save();go("result");}});
     // A FINISHED game is only taken off the home screen: history and stats keep it, with its date, times and every round
     if(v==="delq"&&G().lock) return toast("This game is locked. Unlock it first");
