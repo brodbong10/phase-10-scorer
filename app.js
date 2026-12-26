@@ -16,16 +16,19 @@ const MAXP = 8, COL = ["#338ced","#e76624","#00a888","#d28e05","#e24d8b","#0aac2
 // Three names: Creator app = this app logged in, Play app = this app without a login, Watch app = friends.html, and live.html for live links (the same page with another name, so a chat shows "Watch Live")
 // PLAY = the Watch app opened with one live game from a Play app. It has its own place too, so the creator's scores a viewer already had stay as they were
 const GUEST = !!window.P10GUEST, PLAY = GUEST && /[?&]play\b/.test(location.search), KEY = PLAY ? "phase10scorer.play" : GUEST ? "phase10scorer.guest" : "phase10scorer.v1";
-let S = {v:2,players:[],games:[]}, STORE_OK = true;
+const NAMEMAX=20;   // letters in a name. Must stay above the loading below, which needs it
+let S = {v:2,players:[],games:[]}, STORE_OK = true, LOADBAD = false;   // LOADBAD: saved games are there but could not be read. Then nothing is sent online, so the good copy there stays
 try { const t = localStorage.getItem(KEY); if (t) S = clean(JSON.parse(t)); } catch (e) {
-  STORE_OK = false; try { const t = localStorage.getItem(KEY); if (t) { localStorage.setItem(KEY+".damaged", t); STORE_OK = true; } } catch (_) {}
+  STORE_OK = false; try { const t = localStorage.getItem(KEY), d = localStorage.getItem(KEY+".damaged"); if (t) { LOADBAD = true; if (!d || d.length <= t.length) localStorage.setItem(KEY+".damaged", t); STORE_OK = true; } } catch (_) {}
 }
+// Games set aside like that come back by themselves as soon as they can be read again (a later version of the app), if nothing new was made in the meantime
+if (!GUEST && !LOADBAD && !S.games.length && !S.players.length) try { const d = localStorage.getItem(KEY+".damaged"); if (d) { S = clean(JSON.parse(d)); localStorage.setItem(KEY, JSON.stringify(S)); localStorage.removeItem(KEY+".damaged"); } } catch (e) {}
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { STORE_OK = false; } later(); }
 // Rebuild every record field by field, so a damaged or edited backup can't break the app
 function clean(d){
   if (!d || !Array.isArray(d.players) || !Array.isArray(d.games)) throw new Error("not a Phase 10 Scorer backup");
   const str=(x,n)=>String(x??"").slice(0,n), int=(x,a,b)=>Math.min(b,Math.max(a,Math.round(Number(x))||0)), id=x=>str(x,40).replace(/[^\w-]/g,""), T=9e15;
-  const pl=p=>({id:id(p.id),name:str(p.name,14)||"Player",pl:int(p.pl,0,7),...(p.t==="k"||p.t==="q"?{t:p.t}:{})});
+  const pl=p=>({id:id(p.id),name:str(p.name,NAMEMAX)||"Player",pl:int(p.pl,0,7),...(p.t==="k"||p.t==="q"?{t:p.t}:{})});
   const en=e=>e?{pts:e.pts==null?null:int(e.pts,0,999),done:!!e.done||e.pts===0,auto:!!e.auto,man:!!e.man,aw:int(e.aw,0,3)}:blank();
   const ph=x=>typeof x==="string"&&x.length<2e5&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x)?{photo:x}:{};   // only on the player, never copied into games
   return {v:2,players:d.players.map(p=>({...pl(p),...ph(p.photo)})),games:d.games.map(g=>{
@@ -78,8 +81,9 @@ const names = a => a.length<2?a.join(""):a.slice(0,-1).join(", ")+" & "+a.at(-1)
 // Clock
 const elapsed = g => Math.max(0,(g.endAt||g.paused||Date.now())-g.start-g.off);
 const hms = ms => {const s=Math.floor(ms/1000),p=x=>String(x).padStart(2,"0");return (s>=3600?Math.floor(s/3600)+":"+p(Math.floor(s/60)%60):Math.floor(s/60))+":"+p(s%60);};
-const stopClock = g => { g.endAt=g.paused||Date.now(); g.paused=null; };
-const runClock = g => { const t=g.endAt||g.paused; if(t) g.off+=Date.now()-t; g.endAt=g.paused=null; };
+// A game that ends is locked at once, so it can't be deleted by accident. Going on with it (keep playing, undo) opens the lock, and the next end locks it again
+const stopClock = g => { g.endAt=g.paused||Date.now(); g.paused=null; g.lock=true; };
+const runClock = g => { const t=g.endAt||g.paused; if(g.endAt) delete g.lock; if(t) g.off+=Date.now()-t; g.endAt=g.paused=null; };
 const roundMs = g => g.rounds.map((_,k)=>g.rt[k]==null||(k&&g.rt[k-1]==null)?null:Math.max(0,g.rt[k]-(k?g.rt[k-1]:0)));
 
 // ───────── Funny titles: one for every player, picked from what really happened ─────────
@@ -189,12 +193,12 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=72;   // the same number as in sw.js
+const VER=73;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
   if(v<=VER) return asked&&toast(`You have the newest version, ${VER}`);
-  if(!asked&&(U.sheet||["game","setup","lineup","share"].includes(U.view)||document.hidden)) return;
+  if(!asked&&(U.sheet||$("#crop")||$("#pick")||["game","setup","lineup","share"].includes(U.view)||document.hidden)) return;
   try{ const k="p10s-tried",t=JSON.parse(sessionStorage.getItem(k)||"[]"); if(!asked&&t[0]===v&&Date.now()-t[1]<6e4) return; sessionStorage.setItem(k,JSON.stringify([v,Date.now()])); }catch(e){ if(!asked) return; }
   location.reload();
 }
@@ -239,7 +243,7 @@ const camera=q=>{ const p=S.players.find(x=>x.id===q.id); return p&&GUEST?`<span
 function topThree(){
   const all=played(),l=all.filter(x=>x.n).sort((a,b)=>a.rk-b.rk||az(a.p,b.p)),t=l.slice(0,3); if(t.length<2) return "";
   const T=titles(all),slot=(x,i)=>`<div class="pc${i?"":" win"}" style="--c:${["#e0a81c","#b4bccf","#c9824d"][i]};--d:${(2-i)*120}ms">${i?"":CROWN}${face(x.p)}<b class="cut">${esc(x.p.name)}</b><span class="ti">${T.get(x.p.id)[0]}</span><div class="pbk" style="height:${[96,72,56][i]}px"><span>${nthUp(x.rk)}</span></div></div>`;
-  return `<h2 class="hofh">All-time top ${t.length}</h2><div class="pod hof">${(t[2]?[1,0,2]:[1,0]).map(i=>slot(t[i],i)).join("")}</div><p class="race">${race(l)}</p>`;
+  return `<h2 class="hofh">All-Time Top ${t.length}</h2><div class="pod hof">${(t[2]?[1,0,2]:[1,0]).map(i=>slot(t[i],i)).join("")}</div><p class="race">${race(l)}</p>`;
 }
 function race(l){ const [a,b]=l,A=esc(a.p.name),B=esc(b.p.name); if(a.rk===b.rk) return `${A} and ${B} share the top spot. Awkward.`;
   const gs=done(); let n=0; for(const g of gs){ if(played(g).some(x=>x.p.id===a.p.id&&x.rk===1)) n++; else break; }
@@ -503,6 +507,8 @@ function awards(g,st){
 }
 // The picture to share: the whole result page as one wide photo, in columns (drawn as SVG, saved as PNG)
 // The logo is painted on top of the share picture. Opened straight from a file, browsers block that, so it is left out there.
+// A text on a picture, cut with … when it is wider than its place
+const fitW=(()=>{ let m; return (t,z,b,w)=>{ m??=document.createElement("canvas").getContext("2d"); m.font=`${b} ${z}px -apple-system,system-ui,'Segoe UI',sans-serif`; if(m.measureText(t).width<=w) return t; const c=[...t]; while(c.length>1&&m.measureText(c.join("").trimEnd()+"…").width>w) c.pop(); return c.join("").trimEnd()+"…"; }; })();
 const LOGO=new Image(); LOGO.src="logo.webp";
 async function makePoster(){
   const g=G(),id=g.id,st=replay(g),r=ranks(st),w=winners(g),n=g.players.length,R=g.rounds.length,fun=roasts(g),rv=reveal(g),rm=roundMs(g),L=20,W=540,E=W-L,GOLD="#ffc62e"; poster=null;
@@ -514,9 +520,9 @@ async function makePoster(){
   const title=names(w.map(i=>g.players[i].name))+(w.length>1?" tie!":" wins!");
   // Podium, same as the result page: 2nd · 1st · 3rd
   { const sl=podSlots(g,st),wd=s=>s.pl?150:180,tw=sl.reduce((a,s)=>a+wd(s),0)+(sl.length-1)*10,base=y+194+(PH.some(Boolean)?108:0); let x=L+(E-L-tw)/2;
-    sl.forEach(s=>{ const p=g.players[s.i],h=PODH[s.pl],w0=wd(s),cx=x+w0/2,top=base-h,fit14=t=>t.length>14?t.slice(0,13)+"…":t;
+    sl.forEach(s=>{ const p=g.players[s.i],h=PODH[s.pl],w0=wd(s),cx=x+w0/2,top=base-h;
       if(PH.some(Boolean)){ const q=s.pl?33:44,cy=top-54-q; o+=`<circle cx="${cx}" cy="${cy}" r="${q}" fill="#0d1220" stroke="${s.pl?COL[p.pl]:GOLD}" stroke-width="3"/>`; if(PH[s.i]) FS.push([PH[s.i],cx,cy,q-1.5]); else T(cx,cy+q*.36,[...p.name][0].toUpperCase(),q,{b:800,f:DIM,a:"middle"}); }
-      T(cx,top-30,fit14(p.name),s.pl?16:18,{b:800,a:"middle"}); T(cx,top-11,`${st.tot[s.i]} points`,13.5,{f:DIM,a:"middle"});
+      T(cx,top-30,fitW(p.name,s.pl?16:18,800,w0-2),s.pl?16:18,{b:800,a:"middle"}); T(cx,top-11,`${st.tot[s.i]} points`,13.5,{f:DIM,a:"middle"});
       o+=`<path d="M${x} ${base}V${top+10}q0-10 10-10h${w0-20}q10 0 10 10V${base}z" fill="${COL[p.pl]}"${s.pl?"":` stroke="${GOLD}" stroke-width="3"`}/>`;
       { const z=s.pl?40:54,n=nth(s.rank).split(/(?=\D)/); o+=`<text x="${cx}" y="${top+(s.pl?52:62)}" font-size="${z}" font-weight="850" fill="#0c0e10" text-anchor="middle">${n[0]}<tspan dy="${-z*.33}" font-size="${z/2}">${n.slice(1).join("")}</tspan></text>`; } if(!s.pl) T(cx,base-14,`${st.ph[s.i]} of 10 phases`,13,{b:650,f:"#0c0e10",a:"middle"});
       x+=w0+10; }); o+=`<rect x="${L}" y="${base}" width="${E-L}" height="2" fill="${LINE}"/>`; y=base+12; cut(); }
@@ -525,17 +531,17 @@ async function makePoster(){
   if(ok.length>1) T(L,138,`Fastest: round ${ok[0][1]} (${hms(ok[0][0])}). Longest: round ${ok.at(-1)[1]} (${hms(ok.at(-1)[0])}).`,14,{f:DIM});
   const facts=o; o=""; y=0;
   H2("Standings");
-  r.order.forEach(i=>{const p=g.players[i]; T(L,y+28,r.rank[i],17,{b:800,f:DIM}); T(L+34,y+28,p.name,19,{b:750}); T(E,y+28,st.tot[i],19,{b:750,a:"end"});
+  r.order.forEach(i=>{const p=g.players[i]; T(L,y+28,r.rank[i],17,{b:800,f:DIM}); T(L+34,y+28,fitW(p.name,19,750,400),19,{b:750}); T(E,y+28,st.tot[i],19,{b:750,a:"end"});
     T(L+34,y+50,fun[i].t,14.500,{b:700}); T(L+34,y+70,fun[i].c,14,{f:DIM}); T(L+34,y+90,`${st.ph[i]} of 10 phases`+(p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""),13.500,{f:DIM});
     const v=rv[i],dn=v?(v.was||v.c?40:22):0; if(v){ T(L+34,y+112,v.s+(v.mv?` ${v.mv>0?"▲":"▼"}${Math.abs(v.mv)}`:""),13.5,{b:700,f:v.mv>0?"#2fd08c":v.mv<0?"#ff6b5e":"#ffffff"}); T(E,y+112,`${v.l}: ${v.t}`,13.5,{b:700,f:GOLD,a:"end"}); if(v.c) T(L+34,y+130,classMove(v),13,{b:700,f:v.c>0?"#2fd08c":"#ff6b5e"}); if(v.was) T(E,y+130,`Old title: ${v.was}`,13,{f:DIM,a:"end"}); }
     for(let k=0;k<10;k++) o+=`<rect x="${L+34+k*46.900}" y="${y+101+dn}" width="43" height="4" rx="2" fill="${k<st.ph[i]?COL[p.pl]:"#1b2338"}"/>`; y+=118+dn; rule(y); cut(B.length===1); });
   const aw=awards(g,st);
-  if(aw.length){ H2("Game awards"); aw.forEach(x=>{ o+=`<rect x="${L}" y="${y+12}" width="4" height="44" rx="2" fill="${COL[g.players[x.i].pl]}"/>`; T(L+16,y+28,`${x.t}: ${g.players[x.i].name}`,16,{b:750}); T(L+16,y+50,x.c,14,{f:DIM}); y+=60; }); cut(true); }
+  if(aw.length){ H2("Game awards"); aw.forEach(x=>{ o+=`<rect x="${L}" y="${y+12}" width="4" height="44" rx="2" fill="${COL[g.players[x.i].pl]}"/>`; T(L+16,y+28,fitW(`${x.t}: ${g.players[x.i].name}`,16,750,480),16,{b:750}); T(L+16,y+50,x.c,14,{f:DIM}); y+=60; }); cut(true); }
   if(R){
     H2("Score by round"); T(L,y+12,"Lower is better",14,{f:DIM}); y+=22;
     const c=chart(g,R); o+=c.slice(0,c.indexOf("</svg>")+6).replace('width="100%"',`x="${L}" y="${y}" width="500" height="348"`); y+=356;
-    r.order.forEach((i,k)=>{const x=L+(k%2)*260,yy=y+16+Math.floor(k/2)*26; o+=`<rect x="${x}" y="${yy-7}" width="16" height="4" rx="2" fill="${COL[g.players[i].pl]}"/>`; T(x+25,yy,g.players[i].name,14); T(x+236,yy,st.tot[i],14,{b:700,a:"end"});}); y+=Math.ceil(n/2)*26; cut(true);
-    H2("Scorecard"); const cw=(E-L-52)/(n+1),X=i=>L+52+(i+1)*cw,fs=n>6?11:n>4?12.500:14, fit=t=>{const m=Math.max(3,Math.floor((cw-5)/(fs*.62)));return t.length>m?t.slice(0,m-1)+"…":t;};
+    r.order.forEach((i,k)=>{const x=L+(k%2)*260,yy=y+16+Math.floor(k/2)*26; o+=`<rect x="${x}" y="${yy-7}" width="16" height="4" rx="2" fill="${COL[g.players[i].pl]}"/>`; T(x+25,yy,fitW(g.players[i].name,14,400,170),14); T(x+236,yy,st.tot[i],14,{b:700,a:"end"});}); y+=Math.ceil(n/2)*26; cut(true);
+    H2("Scorecard"); const cw=(E-L-52)/(n+1),X=i=>L+52+(i+1)*cw,fs=n>6?11:n>4?12.500:14, fit=t=>fitW(t,fs,700,cw-7);
     const line=(a,opt)=>{ a.forEach((t,i)=>T(i?X(i-1):L,y+22,t,fs,{...opt,...(i?{a:"end"}:{}),...(i===0||i===n+1?{f:DIM}:{})})); y+=33; rule(y); };
     line(["Round",...g.players.map(p=>fit(p.name)),"Time"],{b:700});
     g.rounds.forEach((q,k)=>line([k+1,...q.map((e,i)=>e?e.pts+(st.hist[k+1].ph[i]>st.hist[k].ph[i]?" ✓":""):"–"),rm[k]==null?"–":hms(rm[k])],{}));
@@ -547,7 +553,7 @@ async function makePoster(){
   const [cols,PW,H]=[3,4,5,6].map(k=>{ const c=spread(k); return [c,Math.max(3,c.length)*W+PAD*2,Math.ceil(TOP+Math.max(...c.map(high))+36)]; }).sort((a,b)=>Math.abs(Math.log(a[1]/a[2]/1.6))-Math.abs(Math.log(b[1]/b[2]/1.6)))[0];
   // As sharp as an iPhone allows (a canvas may hold about 16 million dots), never above 3 times
   const Q=Math.min(3,Math.sqrt(16e6/(PW*H))), hx=lh?PAD+L+256:PAD+L, body=cols.map((c,k)=>{ let yy=TOP-(c[0]?up(c[0]):0); return (k?`<rect x="${PAD+k*W}" y="${TOP}" width="1" height="${H-TOP-36}" fill="${LINE}"/>`:"")+c.map(b=>{ if(b===B[0]) FS.forEach(f=>{ f[1]+=PAD+k*W; f[2]+=yy; }); const r=`<g transform="translate(${PAD+k*W} ${yy})">${b.o}</g>`; yy+=b.h; return r; }).join(""); }).join("");
-  o=""; T(hx,96,title,Math.min(66,(PW-W-PAD-hx-20)/(title.length*.56)),{b:800,ls:-2,f:GOLD}); T(hx,132,`Phase 10 Scorer, ${day(g.start,{day:"numeric",month:"long",year:"numeric"})}`,17,{f:DIM});
+  o=""; { const w0=PW-W-PAD-hx-20,z=Math.min(66,w0/(title.length*.56)); T(hx,96,fitW(title,z,800,w0),z,{b:800,ls:-2,f:GOLD}); } T(hx,132,`Phase 10 Scorer, ${day(g.start,{day:"numeric",month:"long",year:"numeric"})}`,17,{f:DIM});
   const s=`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(PW*Q)}" height="${Math.round(H*Q)}" viewBox="0 0 ${PW} ${H}" font-family="-apple-system,system-ui,'Segoe UI',sans-serif"><rect width="${PW}" height="${H}" fill="#000"/>${o}<g transform="translate(${PW-PAD-W} 0)">${facts}</g>${body}</svg>`;
   raster(s,PW,H,Q,FS,lh&&[PAD+L-6,10,244,160]).then(b=>{ if(b&&U.gid===id) poster={id,b}; },()=>toast("The picture could not be made"));
 }
@@ -657,7 +663,7 @@ function startLive(){ const g=G(); if(!g) return;
     if(U.gid===g.id&&U.view===at){ render(); ask({title:"Your live link is ready",text:"Send it to your friends. The scores change there by themselves after each round.",yes:"Send the link",no:"Later",fn:()=>A.livelink()}); } }}); }
 function onSay(t){ onMsg=t; const e=$("#onst"); if(e) e.textContent=t; }
 async function push(){
-  if(!ON||!ON.id) return; if(busy) return later(); const me=ON,d=boardData(),now=JSON.stringify(d); if(now===sent) return; busy=true; onSay("Sending…");
+  if(!ON||!ON.id||LOADBAD) return; if(busy) return later(); const me=ON,d=boardData(),now=JSON.stringify(d); if(now===sent) return; busy=true; onSay("Sending…");
   try{ const got=await cloud(`${REST}?id=eq.${me.id}&data->>dev=eq.${me.dev}&select=id`,{method:"PATCH",at:await token(),prefer:"return=representation",body:{data:{...d,dev:me.dev},updated_at:new Date().toISOString()}});
     if(ON!==me) return; if(!got.length){ ON=null; keepOn(); sent=""; onMsg=""; if(U.view==="share") render(); return toast("Online is off here: another device sends the scores now, or sharing was stopped"); }
     sent=now; onSay(`Online and up to date, ${clockAt(Date.now())}`); if(JSON.stringify(boardData())!==now) later();
@@ -732,7 +738,7 @@ async function makePeople(x){
   // One block a player; the first of a group carries the group's name above it
   const B=l.map((v,k)=>{ const c=cls(v),head=!k||cls(l[k-1])!==c,[t,say]=TT.get(v.p.id),X=L+84,w=E-X-(v.rn?138:0); let y=0,o="";
     if(head){ y=44; o+=T(L,32,CLASS[c][0],21,{b:800,f:HUE[c]}); }
-    const y0=y; y+=32; o+=T(X,y,v.p.name,21,{b:800}); for(const s of wrap(t,15,700,w)){ y+=21; o+=T(X,y,s,15,{b:700,f:GOLD}); } for(const s of wrap(say,14,400,w)){ y+=19; o+=T(X,y,s,14); }
+    const y0=y; y+=32; o+=T(X,y,fitW(v.p.name,21,800,w),21,{b:800}); for(const s of wrap(t,15,700,w)){ y+=21; o+=T(X,y,s,15,{b:700,f:GOLD}); } for(const s of wrap(say,14,400,w)){ y+=19; o+=T(X,y,s,14); }
     y+=19; o+=T(X,y,v.n?`${nth(v.rk)} all time, won ${v.w} of ${plural(v.n,"game")}`:"Not played yet",13,{f:DIM});
     if(v.rn){ o+=T(E,y0+34,Math.round(100*v.rw/v.rn)+"%",25,{b:800,a:"end"})+T(E,y0+54,`${v.rw} of ${v.rn} rounds won`,13,{f:DIM,a:"end"})+T(E,y0+78,`last game, ${ago(v.lg.t)}`,13,{f:DIM,a:"end"})+T(E,y0+96,`${v.lg.w} won, ${v.lg.n-v.lg.w} lost`,14,{a:"end"}); y=Math.max(y,y0+96); }
     y+=16; const cy=(y0+y)/2; o+=`<circle cx="${L+33}" cy="${cy}" r="33" fill="#0d1220" stroke="${HUE[c]}" stroke-width="2.5"/>`; if(!v.p.photo) o+=T(L+33,cy+10,[...v.p.name][0].toUpperCase(),28,{b:800,f:DIM,a:"middle"});
@@ -761,10 +767,10 @@ const SH={
     <div class="stick"><button class="btn pri" id="psend" data-a="psend" ${x.pic?"":"disabled"}>${!n?"Choose at least one":x.pic?shareName(n):"Making the picture…"}</button>${n?`<button class="btn" data-a="psapp">Send to the friends app instead</button>`:""}</div>`; },
   people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
   player(x){ const p=S.players.find(q=>q.id===x.id); x.name??=p?.name??""; if(p) x.ti??=p.t||"";
-    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<div class="who" style="margin-top:12px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(joinT(h))}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">King or Queen? For the funny titles</p><div class="chips" style="margin-bottom:20px">${Object.entries({k:"King",q:"Queen","":"Neither"}).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
+    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<div class="who" style="margin-top:12px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="${NAMEMAX}" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(joinT(h))}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">King or Queen? For the funny titles</p><div class="chips" style="margin-bottom:20px">${Object.entries({k:"King",q:"Queen","":"Neither"}).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
   join(x){ const g=G(),st=replay(g),rest=saved(g.players.map(q=>q.id)),sh=g.mode==="shared"; x.name??=""; x.ph??=sh?g.rounds.length+1:1; x.pts??=0;
     if(g.players.length>=MAXP) return shHead("Add a player")+`<p class="dim">This game already has ${MAXP} players.</p>`;
-    return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<div class="who" style="margin-top:14px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="14" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div>
+    return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<div class="who" style="margin-top:14px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="${NAMEMAX}" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div>
     <div style="height:10px"></div>${nameChips(rest,"jname",x.name)}<p class="bad sm" style="padding-top:4px" role="alert">${x.err||""}</p>
     <div class="row" style="align-items:flex-start"><div class="grow"><span class="lab">${sh?"Phase":"Starts on phase"}</span>${sh?`<b>${x.ph}, same as everyone</b>`:`<div class="step"><button data-a="jph" data-v="-1" aria-label="Phase down">−</button><input value="${x.ph}" readonly tabindex="-1" aria-label="Starting phase"><button data-a="jph" data-v="1" aria-label="Phase up">+</button></div>`}</div><div class="grow"><span class="lab">Starts with points</span><div class="step"><button data-a="jpt" data-v="-5" aria-label="Minus 5 points">−</button><input id="jpts" inputmode="numeric" maxlength="4" value="${x.pts}" aria-label="Starting points"><button data-a="jpt" data-v="5" aria-label="Plus 5 points">+</button></div></div></div>
     ${g.rounds.length?`<div class="chips" style="margin:12px 0 20px"><button data-a="jlast" aria-pressed="false">Same as last place: Phase ${Math.min(10,st.ph[ranks(st).order.at(-1)]+1)}, ${st.tot[ranks(st).order.at(-1)]} points</button></div>`:`<div style="height:20px"></div>`}<button class="btn pri" data-a="joinok">Join the game</button>`; },
@@ -803,7 +809,7 @@ const A={
     ask({title:"Delete all your data?",text:`Your ${n}, with all photos, are deleted from this phone, locked games too. A game you share live is taken offline. A backup is the only way to get them back.`,alt:"Save a backup first",altFn:()=>A.backup(),yes:"Delete everything",bad:true,fn(){
       ask({title:"Are you really sure?",text:"This can't be undone.",yes:"Yes, delete everything",bad:true,async fn(){ if(ON) return; const v=LV; LV=null; clearTimeout(lvT); render();
         if(v) try{ for(let i=0;lvBusy&&i<100;i++) await new Promise(f=>setTimeout(f,200)); await dropLive(v); }catch(e){ LV??=v; return toast("Nothing is deleted: your live game can't be taken offline now. Check your internet and try again"); }
-        lvSent=""; [KEY,LVKEY,MEKEY,BK,OWN,KEY+".dev"].forEach(k=>localStorage.removeItem(k)); S={v:2,players:[],games:[]}; ownNow=false; U.sh=U.setup=null; U.sf=undefined; go("home",{gid:null}); toast("Everything is deleted"); }}); }}); },
+        lvSent=""; [KEY,LVKEY,MEKEY,BK,OWN,KEY+".dev",KEY+".damaged"].forEach(k=>localStorage.removeItem(k)); S={v:2,players:[],games:[]}; ownNow=false; U.sh=U.setup=null; U.sf=undefined; go("home",{gid:null}); toast("Everything is deleted"); }}); }}); },
   // Watch app: only what this phone keeps. The scores themselves belong to who sent the link
   forget(){ if(!GUEST) return; ask({title:"Remove from this phone?",text:"All scores the Watch app saved on this phone are removed. Nothing changes for the person who sent them, and their link brings them back.",yes:"Remove",bad:true,fn(){
     ["phase10scorer.guest","phase10scorer.play"].forEach(k=>["",".made",".board",".lv"].forEach(x=>localStorage.removeItem(k+x))); history.replaceState(null,"","friends.html"); location.reload(); }}); },
@@ -923,11 +929,30 @@ function saveRound(){
 }
 // Ask the phone for a picture (camera or library), then hand it over as a small square
 function pickPhoto(fn){ $("#pick")?.remove(); const f=document.createElement("input"); f.type="file"; f.accept="image/*"; f.id="pick"; f.hidden=true; document.body.append(f);
-  f.onchange=async()=>{ const file=f.files[0]; f.remove(); if(!file) return; let d; try{ d=await square(file); }catch(e){ return toast("That picture can't be used. Try another one"); } fn(d); }; f.click(); }
+  f.oncancel=()=>f.remove();
+  f.onchange=async()=>{ const file=f.files[0]; f.remove(); if(!file) return; let im; try{ im=await loadPic(file); }catch(e){ return toast("That picture can't be used. Try another one"); } cropper(im,fn); }; f.click(); }
 // Puts a photo on a player, unless this device has no room for it
 function givePhoto(p,d){ const old=p.photo; p.photo=d; try{ localStorage.setItem(KEY,JSON.stringify(S)); return true; }catch(e){ if(old) p.photo=old; else delete p.photo; toast("No space left for more photos on this device"); return false; } }
-// The middle of a picture as a small square JPEG (about 15 KB), turned the right way up
-async function square(file){ const u=URL.createObjectURL(file); try{ const im=new Image(); im.src=u; await im.decode(); const w=im.naturalWidth,h=im.naturalHeight,s=Math.min(w,h),c=document.createElement("canvas"); if(!s) throw 0; c.width=c.height=240; const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,240,240); x.imageSmoothingQuality="high"; x.drawImage(im,(w-s)/2,(h-s)/2,s,s,0,0,240,240); return c.toDataURL("image/jpeg",.82); }finally{ URL.revokeObjectURL(u); } }
+// The picture on a canvas, turned the right way up and at most 1400 dots wide or high, so moving it stays smooth
+async function loadPic(file){ const u=URL.createObjectURL(file); try{ const im=new Image(); im.src=u; await im.decode(); const w=im.naturalWidth,h=im.naturalHeight,k=Math.min(1,1400/Math.max(w,h)),c=document.createElement("canvas"); if(!w||!h) throw 0; c.width=Math.max(1,Math.round(w*k)); c.height=Math.max(1,Math.round(h*k)); const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height); x.imageSmoothingQuality="high"; x.drawImage(im,0,0,c.width,c.height); return c; }finally{ URL.revokeObjectURL(u); } }
+// Photo editor: drag the picture, pinch or slide to zoom, turn it. What is inside the circle becomes a small square JPEG (about 15 KB)
+function cropper(cv,fn){
+  $("#crop")?.remove(); document.activeElement?.blur?.(); const el=document.createElement("div"); el.id="crop"; el.setAttribute("role","dialog"); el.setAttribute("aria-modal","true"); el.setAttribute("aria-label","Place the photo");
+  el.innerHTML=`<h2>Place the photo</h2><p class="dim sm">Drag to move it. Pinch or use the slider to zoom.</p><div id="stage"><i></i></div><div class="row"><input type="range" id="czoom" min="1" max="4" step="0.01" value="1" aria-label="Zoom"><button class="shb" id="cturn">Turn</button></div><button class="btn pri" id="cropok">Use this photo</button><button class="btn" id="cropno">Cancel</button>`;
+  document.body.append(el); document.body.style.overflow="hidden"; const st=$("#stage"),zo=$("#czoom"),V=()=>st.clientWidth||300; let z=1,x=0,y=0; const P=new Map();
+  const base=()=>V()/Math.min(cv.width,cv.height), draw=()=>{ const k=base()*z,mx=Math.max(0,(cv.width*k-V())/2),my=Math.max(0,(cv.height*k-V())/2); x=Math.min(mx,Math.max(-mx,x)); y=Math.min(my,Math.max(-my,y)); cv.style.transform=`translate(-50%,-50%) translate(${x}px,${y}px) scale(${k})`; zo.value=z; };
+  const zoom=(n,px=0,py=0)=>{ n=Math.min(4,Math.max(1,n)); x=px-(px-x)*n/z; y=py-(py-y)*n/z; z=n; draw(); };   // the spot under the fingers stays where it is
+  const mid=()=>{ const q=[...P.values()],r=st.getBoundingClientRect(),m=q.reduce((a,b)=>[a[0]+b[0]/q.length,a[1]+b[1]/q.length],[0,0]); return [m[0]-r.left-r.width/2,m[1]-r.top-r.height/2,q.length>1?Math.hypot(q[0][0]-q[1][0],q[0][1]-q[1][1]):0]; };
+  st.onpointerdown=e=>{ if(P.size>1) return; P.set(e.pointerId,[e.clientX,e.clientY]); try{ st.setPointerCapture(e.pointerId); }catch(_){} e.preventDefault(); };
+  st.onpointermove=e=>{ if(!P.has(e.pointerId)) return; const a=mid(); P.set(e.pointerId,[e.clientX,e.clientY]); const b=mid(); x+=b[0]-a[0]; y+=b[1]-a[1]; a[2]>10&&b[2]>10?zoom(z*b[2]/a[2],b[0],b[1]):draw(); };
+  st.onpointerup=st.onpointercancel=st.onlostpointercapture=e=>P.delete(e.pointerId);
+  st.addEventListener("wheel",e=>{ e.preventDefault(); const r=st.getBoundingClientRect(); zoom(z*Math.exp(-e.deltaY/500),e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2); },{passive:false});
+  zo.oninput=()=>zoom(+zo.value);
+  $("#cturn").onclick=()=>{ const c=document.createElement("canvas"); c.width=cv.height; c.height=cv.width; const g=c.getContext("2d"); g.translate(c.width,0); g.rotate(Math.PI/2); g.drawImage(cv,0,0); cv.replaceWith(c); cv=c; [x,y]=[-y,x]; draw(); };
+  const shut=()=>{ el.remove(); removeEventListener("resize",draw); document.removeEventListener("keydown",esc_,true); document.body.style.overflow=U.sheet?"hidden":""; }, esc_=e=>{ if(e.key==="Escape"){ e.preventDefault(); e.stopImmediatePropagation(); shut(); } };
+  $("#cropno").onclick=shut; $("#cropok").onclick=()=>{ const k=base()*z,n=V()/k,c=document.createElement("canvas"); c.width=c.height=240; const g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,240,240); g.imageSmoothingQuality="high"; g.drawImage(cv,cv.width/2-x/k-n/2,cv.height/2-y/k-n/2,n,n,0,0,240,240); const d=c.toDataURL("image/jpeg",.82); shut(); fn(d); };
+  addEventListener("resize",draw); document.addEventListener("keydown",esc_,true); st.prepend(cv); draw(); $("#cropok").focus({preventScroll:true});
+}
 // ───────── Games as text, to share and to add ─────────
 // P10|2026-01-31|Name, Name|45x 0 20v|... = date, names, then one part a round. v = phase made, x = not made (0 always makes it),
 // a1 to a3 behind it = AWs used, - = had not joined yet. Extra parts, all optional: i:game id · t:start hhmm,total seconds,clock at the end of each round ·
@@ -943,7 +968,7 @@ function readGame(t){
   const no=m=>{ throw new Error(m); },all=t.split("|").map(s=>s.trim()).filter(Boolean),X=all.slice(3).filter(s=>/^[itmcj]:/.test(s)),a=[...all.slice(0,3),...all.slice(3).filter(s=>!X.includes(s))],x=k=>X.find(s=>s[0]===k)?.slice(2);
   const d=(a[1]||"").match(/^(\d{4})-(\d\d)-(\d\d)$/)||no("The date is missing"),tm=x("t")?.match(/^([01]\d|2[0-3])([0-5]\d),(\d+)((?:,(?:\d+|-))*)$/),start=new Date(+d[1],d[2]-1,+d[3],tm?+tm[1]:0,tm?+tm[2]:0).getTime(); if(!(start<=Date.now())) no("The date is in the future");
   const N=(a[2]||"").split(",").map(tidy); if(N.length<2||N.length>MAXP) no(`A game needs 2 to ${MAXP} players`);
-  if(N.some(n=>!key(n)||n.length>14||(n.search(NOTL)>=0&&!S.players.some(p=>p.name===n)))||new Set(N.map(key)).size<N.length) no("One of the names isn't right");
+  if(N.some(n=>!key(n)||n.length>NAMEMAX||(n.search(NOTL)>=0&&!S.players.some(p=>p.name===n)))||new Set(N.map(key)).size<N.length) no("One of the names isn't right");
   const join={}; X.filter(s=>s[0]==="j").forEach(s=>{ const m=s.match(/^j:(\d)\/(\d{1,3})\/(\d{1,2})\/(\d{1,4})\/(\d+)$/); if(m) join[m[1]]={k:+m[2],ph:Math.min(10,Math.max(1,+m[3])),pts:+m[4],t:start+m[5]*1000}; });
   const rounds=a.slice(3).map((r,k)=>{ const bad=()=>no(`Round ${k+1} isn't complete`),e=r.split(/\s+/); if(e.length!==N.length) bad();
     return e.map((s,i)=>{ if(s==="-") return join[i]&&join[i].k>k?null:bad(); const m=s.match(/^(\d{1,3})([vx]?)(?:a([1-3]))?$/i); if(!m||m[1]%5) bad(); return {pts:+m[1],done:+m[1]===0||/v/i.test(m[2]),auto:false,man:true,aw:+(m[3]||0)}; }); }); if(!rounds.length) no("There are no rounds in it");
