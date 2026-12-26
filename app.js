@@ -139,16 +139,18 @@ const LIVE={
   fin:[["At the Finish Line","Phase 10 done. Just needs an empty hand."],["One Step from Glory","All phases done. Go out already."],["Waiting to Pounce","Phase 10 complete. Watching the door."],["Victory Lap Pending","Everything done except the last trick."],["Almost a Legend","Needs one clean hand to make history."]],
   mid:[["Quietly Lurking","Watch out for this one."],["Mid-Table Hero","Not first, not last. Balanced."],["Sneaky","Nobody is watching them. Big mistake."],["Hanging In","Doing just fine. Probably."],["Dark Horse","Has a plan. Maybe."],["Just Vibing","Here for a good time."],["Under the Radar","Flying low, plotting high."],["Steady Eddie","Not exciting. Not bad either."]]};
 for(const k in XL) LIVE[k].push(...XL[k]);
-function liveTitles(g,k){
-  const H=replay(g,k).hist,st=H[k],R=ranks(st),r=k?g.rounds[k-1]:null,out=[],used=new Set(),cl=g.mode==="classic";
+// The rounds before are worked out along the way, so a title that was already used in this game doesn't come back until its whole list is used up. The same on every phone
+function liveTitles(g,k){ const H=replay(g,k).hist,seen=new Set(); let o; for(let j=0;j<=k;j++) o=liveRound(g,j,H,seen); return o; }
+function liveRound(g,k,H,seen){
+  const st=H[k],R=ranks(st),r=k?g.rounds[k-1]:null,out=[],used=new Set(),cl=g.mode==="classic";
   const on=g.players.map(p=>!p.join||p.join.k<=k), act=R.order.filter(i=>on[i]);
   const big=r?Math.max(0,...r.map(e=>e?e.pts:0)):0, n=act.length;
-  act.forEach(i=>{ let seed=[...(g.id+k+"."+i)].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+  act.forEach(i=>{ let seed=[...(g.id+k+"."+i)].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7); seed=Math.imul(seed^seed>>>15,0x2c1b3c6d); seed=Math.imul(seed^seed>>>12,0x297a2d39); seed=(seed^seed>>>15)>>>0;
     const e=r&&r[i],ph=Math.min(10,st.ph[i]+1); let s=0; for(let j=k;j>0&&H[j-1]&&H[j].ph[i]===H[j-1].ph[i]&&g.rounds[j-1][i];j--) s++;
-    const fill=t=>t.replace("{p}",e?e.pts:0).replace("{f}",ph).replace("{s}",s+1);
+    const fill=t=>t.replace(/\{p\}/g,e?e.pts:0).replace(/\{f\}/g,ph).replace(/\{s\}/g,s+1);
     const list=!k||!e?LIVE.start:cl&&H[k].ph[i]===10?LIVE.fin:R.rank[i]===1?LIVE.lead:n>2&&i===act.at(-1)&&R.rank[i]>1?LIVE.last:e.pts===0?LIVE.out:e.pts>=50&&e.pts===big?LIVE.big:cl&&s>=2?LIVE.stuck:cl&&H[k].ph[i]>H[k-1].ph[i]?LIVE.made:cl?LIVE.miss:LIVE.mid;
-    let o=list.filter(x=>!used.has(x[0])); if(!o.length) o=LIVE.mid.filter(x=>!used.has(x[0])); if(!o.length) o=list;
-    const c=o[(seed>>>3)%o.length]; used.add(c[0]); out[i]={t:fill(c[0]),c:fill(c[1]),ph}; });
+    let o=list.filter(x=>!seen.has(x[0])); if(!o.length){ list.forEach(x=>seen.delete(x[0])); o=list.filter(x=>!used.has(x[0])); } if(!o.length) o=LIVE.mid.filter(x=>!used.has(x[0])); if(!o.length) o=list;
+    const c=o[(seed>>>3)%o.length]; used.add(c[0]); seen.add(c[0]); out[i]={t:fill(c[0]),c:fill(c[1]),ph}; });
   return {R,st,act,out};
 }
 const cl10=(g,st,i)=>g.mode==="classic"&&st.ph[i]===10;
@@ -193,7 +195,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=74;   // the same number as in sw.js
+const VER=75;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
