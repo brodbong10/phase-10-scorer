@@ -182,7 +182,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(U.view==="game"); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=55;   // the same number as in sw.js
+const VER=56;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -206,7 +206,7 @@ function home(){
   ${live().map(g=>`<button class="btn" data-a="resume" data-v="${g.id}">Continue round ${g.rounds.length+1}<span class="dim sm cut" style="font-weight:500">${esc(names(g.players.map(p=>p.name)))}</span></button>`).join("")}
   ${topThree()}${last?`<div style="margin-top:22px"><button class="btn" data-a="open" data-v="${last.id}">See the last game</button><button class="btn" data-a="again" data-v="${last.id}">Play again, same players</button></div>`:""}${tabs()}`;
 }
-// Home: the all-time top 3 on a gold, silver and bronze podium (wins, then % of rounds won and % of games won over all finished games), with one true line about the fight for first place
+// Home: the all-time top 3 on a gold, silver and bronze podium (just the place: wins and win rates are on Players), with one true line about the fight for first place
 const CROWN='<svg class="crown" viewBox="0 0 24 16" width="34" height="23" aria-hidden="true"><path d="M2 15 1 3l6 5 5-7 5 7 6-5-1 12z" fill="#ffc62e"/></svg>';
 const face=(p,c="")=>p.photo?`<img class="face ${c}" src="${p.photo}" alt="">`:`<span class="face ${c}" aria-hidden="true">${esc([...p.name][0].toUpperCase())}</span>`;
 // Photos beside names in a list. As soon as one player there has a photo, the others get a circle with their first letter, so the names line up. No photos: no circles
@@ -215,7 +215,7 @@ const facer=l=>{ const m=l.map(p=>S.players.find(q=>q.id===p.id)||p),on=m.some(p
 const camera=q=>{ const p=S.players.find(x=>x.id===q.id); return p?`<button class="cam" data-a="photo" data-v="${p.id}" aria-label="${p.photo?"Change the photo of":"Add a photo of"} ${esc(p.name)}">${p.photo?face(p):`<span class="face">${CAM}</span>`}</button>`:face(q); };
 function topThree(){
   const all=played(),l=all.filter(x=>x.n).sort((a,b)=>a.rk-b.rk||az(a.p,b.p)),t=l.slice(0,3); if(t.length<2) return "";
-  const T=titles(all),slot=(x,i)=>`<div class="pc${i?"":" win"}" style="--c:${["#e0a81c","#b4bccf","#c9824d"][i]};--d:${(2-i)*120}ms">${i?"":CROWN}${face(x.p)}<b class="cut">${esc(x.p.name)}</b><span class="ti">${T.get(x.p.id)[0]}</span><div class="pbk" style="height:${[146,120,104][i]}px"><span>${nth(x.rk).replace(/\D+/,"<sup>$&</sup>")}</span><em>${plural(x.w,"win")}<small>Rounds ${x.rn?Math.round(100*x.rw/x.rn):0}%</small><small>Games ${Math.round(100*x.w/x.n)}%</small></em></div></div>`;
+  const T=titles(all),slot=(x,i)=>`<div class="pc${i?"":" win"}" style="--c:${["#e0a81c","#b4bccf","#c9824d"][i]};--d:${(2-i)*120}ms">${i?"":CROWN}${face(x.p)}<b class="cut">${esc(x.p.name)}</b><span class="ti">${T.get(x.p.id)[0]}</span><div class="pbk" style="height:${[96,72,56][i]}px"><span>${nth(x.rk).replace(/\D+/,"<sup>$&</sup>")}</span></div></div>`;
   return `<h2 class="hofh">All-time top ${t.length}</h2><div class="pod hof">${(t[2]?[1,0,2]:[1,0]).map(i=>slot(t[i],i)).join("")}</div><p class="race">${race(l)}</p>`;
 }
 function race(l){ const [a,b]=l,A=esc(a.p.name),B=esc(b.p.name); if(a.rk===b.rk) return `${A} and ${B} share the top spot. Awkward.`;
