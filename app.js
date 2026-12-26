@@ -187,7 +187,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=63;   // the same number as in sw.js
+const VER=64;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -200,7 +200,7 @@ setInterval(()=>{ const c=$("#clock"),g=G(); if(c&&g) c.textContent=clockText(g)
 const clockText=g=>g.paused?hms(elapsed(g))+" paused":hms(elapsed(g));
 
 // ───────── Home, history, stats ─────────
-const tabs=()=>`<div class="bar"><nav>${[["home","Home"],["history","History"],["stats","Stats"],["players","Players"],...(GUEST?[]:[["share","Share"]])].map(t=>`<button data-a="tab" data-v="${t[0]}" ${U.view===t[0]?'aria-current="page"':""}>${t[1]}</button>`).join("")}</nav></div>`;
+const tabs=()=>`<div class="bar"><nav>${[["home","Home"],["history","History"],...(GUEST&&liveUrl()?[["watch",`<i class="ld${live().length?" on":""}" aria-hidden="true"></i>Watch Live`]]:[]),["stats","Stats"],["players","Players"],...(GUEST?[]:[["share","Share"]])].map(t=>`<button data-a="tab" data-v="${t[0]}" ${U.view===t[0]?'aria-current="page"':""}>${t[1]}</button>`).join("")}</nav></div>`;
 const byDate=a=>a.sort((x,y)=>y.start-x.start), done=()=>byDate(S.games.filter(finished)), live=()=>byDate(S.games.filter(g=>!finished(g)));
 const day=(t,o={day:"numeric",month:"short"})=>new Date(t).toLocaleDateString("en-GB",o), clockAt=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 function home(){
