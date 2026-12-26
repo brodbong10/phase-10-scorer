@@ -189,7 +189,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=67;   // the same number as in sw.js
+const VER=68;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -215,7 +215,7 @@ function askBackup(){
 let hid=0; document.addEventListener("visibilitychange",()=>{ if(document.hidden) hid=Date.now(); else if(hid&&Date.now()-hid>18e5) askBackup(); });
 
 // ───────── Home, history, stats ─────────
-const tabs=()=>PLAY?"":`<div class="bar"><nav>${[["home","Home"],["history","History"],...(GUEST&&liveUrl()?[["watch",`<i class="ld${live().length?" on":""}" aria-hidden="true"></i>Watch Live`]]:[]),["stats","Stats"],["players","Players"],...(GUEST?[]:[["share","Share"]])].map(t=>`<button data-a="tab" data-v="${t[0]}" ${U.view===t[0]?'aria-current="page"':""}>${t[1]}</button>`).join("")}</nav></div>`;
+const tabs=()=>PLAY?"":`<div class="bar"><nav>${[["home","Home"],["history","History"],...(GUEST&&(liveUrl()||lvCode())?[["watch",`<i class="ld${live().length||(lvCode()&&lvOn)?" on":""}" aria-hidden="true"></i>Watch Live`]]:[]),["stats","Stats"],["players","Players"],...(GUEST?[]:[["share","Share"]])].map(t=>`<button data-a="tab" data-v="${t[0]}" ${U.view===t[0]?'aria-current="page"':""}>${t[1]}</button>`).join("")}</nav></div>`;
 const byDate=a=>a.sort((x,y)=>y.start-x.start), done=()=>byDate(S.games.filter(finished)), live=()=>byDate(S.games.filter(g=>!finished(g)));
 const day=(t,o={day:"numeric",month:"short"})=>new Date(t).toLocaleDateString("en-GB",o), clockAt=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 function home(){
@@ -563,8 +563,9 @@ const inGames=()=>new Set(S.games.filter(g=>U.sh.g.has(g.id)).flatMap(g=>g.playe
 function shareTab(){
   const a=done(),u=U.sh??={g:new Set(a.map(g=>g.id)),p:new Set(S.players.map(p=>p.id)),pic:true},must=inGames(),L=[...S.players].sort(az),n=L.filter(p=>must.has(p.id)||u.p.has(p.id)),pics=n.filter(p=>p.photo).length;
   const chip=(k,t,on)=>`<button data-a="shg" data-v="${k}" aria-pressed="${on}">${t}</button>`,all=u.g.size===a.length;
-  if(!L.length&&!a.length) return `<h1>Share</h1><p class="dim">Nothing to share yet. Add players or finish a game first.</p>${onlineBox()}${tabs()}`;
-  return `<h1>Share</h1><p class="dim sm">Your friends tap the link and see the names, titles, win rates and every round. They can only look.</p>${ON?onlineBox()+`<h2 style="margin-top:44px">Or send only some games</h2><p class="dim sm">A long link with only what you pick here. It keeps showing these scores, also after new games.</p>`:""}
+  const pl=ON?"":live().filter(g=>g.start>Date.now()-432e5).map(g=>`<h2>Playing now, round ${g.rounds.length+1}</h2><p class="dim sm" style="margin-bottom:12px">${esc(names(g.players.map(p=>p.name)))}. Friends can watch the scores change.</p><button class="btn pri" data-a="livelink" data-v="${g.id}">Share the live link</button>`).join("");
+  if(!L.length&&!a.length) return `<h1>Share</h1>${pl}<p class="dim">Nothing to share yet. Add players or finish a game first.</p>${onlineBox()}${tabs()}`;
+  return `<h1>Share</h1><p class="dim sm">Your friends tap the link and see the names, titles, win rates and every round. They can only look.</p>${pl}${ON?onlineBox()+`<h2 style="margin-top:44px">Or send only some games</h2><p class="dim sm">A long link with only what you pick here. It keeps showing these scores, also after new games.</p>`:""}
   ${a.length?`<h2>Games <span class="dim sm">${u.g.size} of ${a.length}</span></h2><div class="chips">${chip("all","All games",all)}${a.length>1?chip("last","Last game",!all&&u.g.size===1&&u.g.has(a[0].id)):""}${chip("none","No games",!u.g.size)}</div>
   <div class="rows" style="margin-top:6px">${a.map(g=>`<button data-a="shgame" data-v="${g.id}" aria-pressed="${u.g.has(g.id)}"><span class="grow"><b class="cut">${esc(names(winners(g).map(i=>g.players[i].name)))} won, ${day(g.start,{weekday:"short",day:"numeric",month:"short"})}</b><span class="dim sm cut">${plural(g.rounds.length,"round")}, ${esc(g.players.map(p=>p.name).join(", "))}</span></span>${tick(u.g.has(g.id))}</button>`).join("")}</div>
   <p class="dim sm" style="margin-top:10px">Titles, ranks and win rates come from the games. Send all games to show the same numbers as yours.</p>`:""}
@@ -591,10 +592,10 @@ async function unpackShare(t){
   return {share:1,made:m,players:p.map((x,i)=>[...x.slice(0,4),f[i],x[4]]).filter(x=>!x[5]).map(([id,name,pl,t,ph])=>({id,name,pl,t,...(ph?{photo:JPG+ph}:{})})),games:g.map(([id,start,end,off,f,first,ps,R,rt,ov,ph])=>({id,start,endAt:end<0?null:start+end*1000,off:ms(off),ended:!!(f&1),nt:!!(f&2),track:!!(f&4),mode:f&8?"shared":"classic",first,ov,phases:ph||[],
     players:ps.map(([i,pl,k,t,jp,pts])=>({id:p[i][0],name:p[i][1],pl,...(k==null?{}:{join:{k,t:start+t*1000,ph:jp,pts}})})),rounds:R.map(r=>r.map(e=>e<0?null:{pts:e>>3,done:!!(e&4),aw:e&3})),rt:rt.map(ms)}))};
 }
-async function openLink(){ const b=GUEST&&location.hash.match(/^#b=([0-9a-f]{32})$/); if(b){ localStorage.setItem(BOARD,b[1]); if(/[?&]live\b/.test(location.search)) go("watch"); return pull(true); }
+async function openLink(){ const b=GUEST&&location.hash.match(/^#b=([0-9a-f]{32})$/); if(b){ localStorage.setItem(BOARD,b[1]); localStorage.removeItem(LVC); if(/[?&]live\b/.test(location.search)) go("watch"); return pull(true); }
   const t=location.hash.match(/^#s=([01][\w-]+)/); if(!GUEST||!t) return;
   let raw,d; try{ raw=await unpackShare(t[1]); d=clean(raw); }catch(e){ LINKBAD=true; render(); return; }
-  localStorage.removeItem(BOARD); showShared(d,raw); try{ history.replaceState(null,"",location.pathname); }catch(e){} }   // the address is only cleaned once everything is in
+  localStorage.removeItem(BOARD); const c=location.search.match(/[?&]lv=([0-9a-f]{32})\b/); c?localStorage.setItem(LVC,c[1]):localStorage.removeItem(LVC); showShared(d,raw); peek(); try{ history.replaceState(null,"",location.pathname); }catch(e){} }   // the address is only cleaned once everything is in
 let LINKBAD=false;
 // Friends app: what is opened takes the place of what was there. Photos that came before stay when the new one has none
 function showShared(d,raw){
@@ -625,6 +626,8 @@ function later(){ if(LV&&!ON){ clearTimeout(lvT); lvT=setTimeout(pushLive,1500);
 // Play app: one game live without a login, names and scores only. LV = {gid,id,k} : the game, the code in the link, and the secret that lets only this phone change it
 const LVKEY=KEY+".live", hex=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,"0")).join("");
 let LV=null, lvT=null, lvSent="", lvBusy=false; if(!GUEST) try{ LV=JSON.parse(localStorage.getItem(LVKEY)); }catch(e){}
+// The code and its secret belong to the phone, not to one game: the links from the Share tab carry the code, so a viewer's Watch Live tab also finds the next shared game
+const MEKEY=KEY+".me"; function meLv(){ let m=null; try{ m=JSON.parse(localStorage.getItem(MEKEY)); }catch(e){} if(!m||!m.id||!m.k){ m=LV?{id:LV.id,k:LV.k}:{id:hex(),k:hex()}; try{ localStorage.setItem(MEKEY,JSON.stringify(m)); }catch(e){} } return m; }
 const keepLv=()=>{ try{ LV?localStorage.setItem(LVKEY,JSON.stringify(LV)):localStorage.removeItem(LVKEY); }catch(e){} };
 const lvData=g=>{ const {lock,hidden,...x}=g; return {players:S.players.filter(p=>g.players.some(q=>q.id===p.id)).map(({photo,...p})=>p),games:[{...x,draft:newLine(g)}]}; };
 const putLive=(v,d)=>cloud("/rest/v1/rpc/put_live",{method:"POST",body:{code:v.id,secret:v.k,game:d}});
@@ -638,11 +641,11 @@ async function pushLive(){
   finally{ lvBusy=false; } }
 // First time in a game: ask, put it online, and only then offer the link, so a link that is sent always works
 function startLive(){ const g=G(); if(!g) return;
-  ask({title:"Share this game live?",text:"The names and scores of this game go online, and anyone with the link can watch. No photos, and none of your other games. It is removed about a day after the last score.",yes:"Make the link",async fn(){ render(); toast("Making the link…");
-    const v={gid:g.id,id:hex(),k:hex()},old=LV,d=lvData(g); let a; try{ a=await putLive(v,d); }catch(e){ return toast(e.status===404?"Live links aren't switched on yet":e.status?"That didn't work. Try again":"Can't make the link. Are you online?"); }
+  ask({title:"Share this game live?",text:"The names and scores of this game go online, and anyone with a link from this app can watch. No photos, and none of your other games. It is removed about a day after the last score.",yes:"Make the link",async fn(){ render(); toast("Making the link…");
+    const v={gid:g.id,...meLv()},old=LV,at=U.view,d=lvData(g); let a; try{ a=await putLive(v,d); }catch(e){ return toast(e.status===404?"Live links aren't switched on yet":e.status?"That didn't work. Try again":"Can't make the link. Are you online?"); }
     if(a!=="ok") return toast(a==="full"?"Too many live games at the moment. Try again later":"That didn't work. Try again");
-    if(!S.games.includes(g)) return dropLive(v).catch(()=>{}); LV=v; lvSent=JSON.stringify(d); keepLv(); later(); if(old&&old.gid===g.id) dropLive(old).catch(()=>{});
-    if(U.gid===g.id&&U.view==="game"){ render(); ask({title:"Your live link is ready",text:"Send it to your friends. The scores change there by themselves after each round.",yes:"Send the link",no:"Later",fn:()=>A.livelink()}); } }}); }
+    if(!S.games.includes(g)) return dropLive(v).catch(()=>{}); LV=v; lvSent=JSON.stringify(d); keepLv(); later(); if(old&&old.id!==v.id) dropLive(old).catch(()=>{});
+    if(U.gid===g.id&&U.view===at){ render(); ask({title:"Your live link is ready",text:"Send it to your friends. The scores change there by themselves after each round.",yes:"Send the link",no:"Later",fn:()=>A.livelink()}); } }}); }
 function onSay(t){ onMsg=t; const e=$("#onst"); if(e) e.textContent=t; }
 async function push(){
   if(!ON||!ON.id) return; if(busy) return later(); const me=ON,d=boardData(),now=JSON.stringify(d); if(now===sent) return; busy=true; onSay("Sending…");
@@ -675,13 +678,17 @@ let pulling=false;
 async function pull(first){
   const id=localStorage.getItem(BOARD); if(!GUEST||!id||pulling) return; pulling=true; if(first&&!S.games.length&&!S.players.length){ pullMsg="Getting the scores…"; render(); }
   try{ const j=await cloud("/rest/v1/rpc/get_board",{method:"POST",body:{code:id}}); if(localStorage.getItem(BOARD)!==id) return;
-    if(!j&&PLAY){ localStorage.removeItem(KEY); S={v:2,players:[],games:[]}; seen=""; U.sheet=null; pullMsg="This game isn't online anymore. If the link is new, wait a moment."; return go("watch",{gid:null}); }
+    if(!j&&PLAY){ localStorage.removeItem(KEY); S={v:2,players:[],games:[]}; seen=""; U.sheet=null; pullMsg="No game is shared live right now. It shows here by itself when one is."; return go("watch",{gid:null}); }
     if(!j){ [KEY,KEY+".made",BOARD].forEach(k=>localStorage.removeItem(k)); S={v:2,players:[],games:[]}; seen=""; U.sf=undefined; U.sheet=null; pullMsg="These scores aren't shared anymore."; return go("home",{gid:null}); }
     const was=pullMsg; pullMsg=""; LINKBAD=false; if(j.updated_at===seen){ if(was&&["home","watch"].includes(U.view)) render(); return; }
     const d=clean(j.data); seen=j.updated_at; S=d; U.sf=undefined; try{ localStorage.setItem(KEY,JSON.stringify(d)); localStorage.setItem(KEY+".made",Date.parse(j.updated_at)); }catch(e){}
     if(U.gid&&!d.games.some(g=>g.id===U.gid)) return go("home",{gid:null}); if(!U.sheet) render(); if(U.view==="result") makePoster();
   }catch(e){ pullMsg=S.games.length||S.players.length?"No connection, so these may not be the newest scores.":"Can't get the scores. Check your internet and tap the link again."; if(["home","watch"].includes(U.view)&&!U.sheet) render(); }
   finally{ pulling=false; } }
+// A copy from a Play app: its Watch Live tab opens that phone's live game on a page of its own. The dot is looked up now and then
+const LVC=KEY+".lv", lvCode=()=>GUEST&&!PLAY&&!localStorage.getItem(BOARD)?localStorage.getItem(LVC):null; let lvOn=false;
+async function peek(){ const c=lvCode(); if(!c) return; try{ const j=await cloud("/rest/v1/rpc/get_board",{method:"POST",body:{code:c}}); lvOn=!!j&&clean(j.data).games.some(g=>!finished(g)); }catch(e){ return; } const d=$("nav .ld"); if(d&&lvCode()) d.classList.toggle("on",lvOn); }
+if(GUEST&&!PLAY){ setInterval(()=>{ if(!document.hidden) peek(); },40000); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) peek(); }); }
 let pulled=0; if(GUEST) setInterval(()=>{ const w=U.view==="watch"; if(document.hidden||!(w||live().length)||Date.now()-pulled<(w&&live().length?19000:39000)) return; pulled=Date.now(); pull(); },5000);
 // The live link: friends.html?live#b=code opens straight on the game being played. The code stays after the #, so the same link also works in an older copy of the app
 const liveUrl=()=>{ const id=GUEST?localStorage.getItem(BOARD):ON&&ON.id; if(id) return new URL("friends.html?live"+(PLAY?"&play":""),location.href).href+"#b="+id; return !GUEST&&!ON&&LV&&LV.gid===U.gid?new URL("friends.html?live&play",location.href).href+"#b="+LV.id:""; };
@@ -689,7 +696,7 @@ async function sendUrl(title,url){ if(navigator.share){ try{ return await naviga
   try{ await navigator.clipboard.writeText(url); toast("Link copied. Paste it in a message"); }catch(e){ toast(url); } }
 function watch(){
   const L=live(); if(L.length) U.wid=L[0].id; const g=!L.length&&S.games.find(x=>x.id===U.wid);   // the game that was being watched has just ended
-  return `<div class="head">${PLAY?`<span class="ib"></span>`:`<button class="ib" data-a="tab" data-v="home" aria-label="Home">${BACK}</button>`}<div>Live</div>${liveUrl()?`<button class="ib" data-a="livelink" aria-label="Share the live link">${SHARE}</button>`:`<span class="ib"></span>`}</div>
+  return `<div class="head">${PLAY&&!localStorage.getItem("phase10scorer.guest")?`<span class="ib"></span>`:`<button class="ib" data-a="tab" data-v="home" aria-label="Home">${BACK}</button>`}<div>Live</div>${liveUrl()?`<button class="ib" data-a="livelink" aria-label="Share the live link">${SHARE}</button>`:`<span class="ib"></span>`}</div>
   ${pullMsg?`<p class="bad sm" role="status" style="text-align:center;margin:6px 0">${pullMsg}</p>`:""}
   ${L.map(g=>`<h1>Round ${g.rounds.length+1}</h1><p class="dim sm" style="margin-bottom:14px">Being played now. The scores change here by themselves after each round.</p>${g.nt?"":`<div class="facts dim sm lt2" data-lt="${g.id}" role="timer" aria-live="off">${liveTime(g)}</div>`}${liveStrip(g,g.rounds.length)}${g.rounds.length?`<h2>Rounds so far</h2><p class="dim sm" style="margin-bottom:6px">Tap a round to see how it was scored.</p>${roundDetail(g,replay(g),roundMs(g))}`:""}`).join("")}
   ${L.length?"":g&&finished(g)?`<h1>${esc(names(winners(g).map(i=>g.players[i].name)))} ${winners(g).length>1?"tie!":"wins!"}</h1><p class="dim sm">The game is over.</p>${g.players.length>1?podium(g,replay(g)):""}<button class="btn pri" data-a="open" data-v="${g.id}">See the full result</button>`:pullMsg?"":`<h1>No game right now</h1><p class="dim">Keep this page open. A game shows here by itself after its first round.</p>`}${tabs()}`; }
@@ -765,7 +772,7 @@ function newPlayer(name){ name=big(name); const p={id:uid(),name,pl:free(S.playe
 // ───────── Actions ─────────
 const redraw=()=>{save();render();};
 const A={
-  close:closeSheet, tab:v=>{ U.sh=null; go(v); },
+  close:closeSheet, tab:v=>{ U.sh=null; if(v==="watch"&&lvCode()) return location.assign("friends.html?live&play#b="+lvCode()); if(PLAY&&v==="home"&&U.view==="watch") return location.assign("friends.html"); go(v); },
   // Share tab
   shg(v){ const a=done(); U.sh.g=new Set(v==="all"?a.map(g=>g.id):v==="last"?[a[0].id]:[]); render(); },
   shpic(v){ U.sh.pic=!!v; render(); },
@@ -774,12 +781,12 @@ const A={
   // Online
   async onlink(){ if(!ON) return; const url=new URL("friends.html",location.href).href+"#b="+ON.id; push(); return sendUrl("Phase 10 scores",url); },
   watch(){ go("watch"); },
-  lvstop(){ ask({title:"Stop the live link?",text:"The game is deleted from the internet and the link stops working. Everything stays on this phone.",yes:"Stop it",bad:true,async fn(){ const v=LV; if(!v) return render(); LV=null; lvSent=""; render(); try{ await dropLive(v); keepLv(); toast("The live link is off"); }catch(e){ LV??=v; toast("That didn't work, it is still online. Check your internet and try again"); } }}); },
-  livelink(){ const url=liveUrl(); if(U.sheet) closeSheet(); if(!url) return GUEST?undefined:startLive(); if(!GUEST) ON?push():pushLive(); return sendUrl("Watch our Phase 10 game live",url); },
+  lvstop(){ ask({title:"Stop the live link?",text:"The game is deleted from the internet and the link stops working. Everything stays on this phone.",yes:"Stop it",bad:true,async fn(){ const v=LV; if(!v) return render(); LV=null; lvSent=""; localStorage.removeItem(MEKEY); render(); try{ await dropLive(v); keepLv(); toast("The live link is off"); }catch(e){ LV??=v; toast("That didn't work, it is still online. Check your internet and try again"); } }}); },
+  livelink(v){ if(v) U.gid=v; const url=liveUrl(); if(U.sheet) closeSheet(); if(!url) return GUEST?undefined:startLive(); if(!GUEST) ON?push():pushLive(); return sendUrl("Watch our Phase 10 game live",url); },
   onout(){ ask({title:"Log out on this device?",text:"Your friends still see the scores that are online now, but new rounds aren't sent until you log in again.",yes:"Log out",fn(){ const me=ON; ON=null; sent=""; onMsg=""; keepOn(); render(); if(me) cloud("/auth/v1/logout?scope=local",{method:"POST",at:me.at}).catch(()=>{}); }}); },
   onstop(){ ask({title:"Take everything offline?",text:"The names, photos and scores are deleted from the internet, and the link stops working. Everything stays on this device.",yes:"Take it offline",bad:true,async fn(){ const me=ON; if(!me) return;
     try{ await cloud(`${REST}?id=eq.${me.id}`,{method:"DELETE",at:await token()}); ON=null; sent=""; onMsg=""; keepOn(); render(); toast("Everything is offline"); }catch(e){ toast("That didn't work, it is still online. Check your internet and try again"); } }}); },
-  async shlink(){ let url; try{ url=new URL("friends.html",location.href).href+"#s="+await packShare(shareData()); }catch(e){ return toast("The link could not be made. Try fewer games"); }
+  async shlink(){ let url; try{ url=new URL("friends.html"+(ON?"":"?lv="+meLv().id),location.href).href+"#s="+await packShare(shareData()); }catch(e){ return toast("The link could not be made. Try fewer games"); }
     if(navigator.share){ try{ return await navigator.share({title:"Phase 10 scores",url}); }catch(e){ if(e.name==="AbortError") return; } }
     try{ await navigator.clipboard.writeText(url); toast("Link copied. Paste it in a message"); }catch(e){ toast("Couldn't share the link. Try again"); } },
   // Players tab, Share: groups, several or one
@@ -973,5 +980,5 @@ document.addEventListener("keydown",ev=>{ if(ev.key==="Escape"&&U.sheet) closeSh
 function scrub(ev){ const c=ev.target.closest&&ev.target.closest("[data-chart]"); if(!c||(ev.type==="pointermove"&&ev.pointerType!=="mouse"&&!ev.pressure)) return;
   const b=c.getBoundingClientRect(),R=G().rounds.length,x=(ev.clientX-b.left)/b.width*330,k=Math.max(0,Math.min(R,Math.round((x-CX.l)/(CX.r-CX.l)*R))); if(k!==U.scrub){ U.scrub=k; $("#chart").innerHTML=chart(G()); } }
 document.addEventListener("pointerdown",scrub); document.addEventListener("pointermove",scrub);
-go("home"); openLink(); askBackup(); if(GUEST&&!location.hash) pull(); addEventListener("hashchange",openLink);
+go("home"); openLink(); peek(); askBackup(); if(GUEST&&!location.hash) pull(); addEventListener("hashchange",openLink);
 if("serviceWorker" in navigator&&location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
