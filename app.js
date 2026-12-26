@@ -170,7 +170,7 @@ const stairs=(n,c)=>`<div class="stairs" ${c==null?"":`style="--c:${COL[c]}"`} a
 // Friends app: looking only. Every button that isn't on this list is taken off the page, and tapping can't run anything else either
 const LOOK=new Set("tab open close yes sf pbo share pshare psg psp psend update watch livelink forget".split(" ")), may=a=>!GUEST||LOOK.has(a);
 function lookOnly(el){ if(GUEST) el.querySelectorAll("[data-a]").forEach(b=>{ if(may(b.dataset.a)) return; if(b.closest(".head")){ b.removeAttribute("data-a"); b.removeAttribute("data-v"); b.style.visibility="hidden"; } else b.remove(); }); }
-function render(top){ $("#app").innerHTML={home,history:historyTab,stats,players,share:shareTab,setup,game,result,watch}[U.view](); lookOnly($("#app")); drawSheet(false); later(); if(top) scrollTo(0,0); wake(awake()); }
+function render(top){ $("#app").innerHTML={home,history:historyTab,stats,players,share:shareTab,setup,lineup,game,result,watch}[U.view](); lookOnly($("#app")); drawSheet(false); later(); if(top) scrollTo(0,0); wake(awake()); }
 const awake=()=>U.view==="game"||U.view==="watch";   // the screen stays on during a game, also for who is watching
 function go(view,extra={}){ if(PLAY&&!["home","result"].includes(view)) view="watch"; Object.assign(U,{view,sheet:null,edit:null,scrub:null,bin:null},extra); render(true); if(view==="result") makePoster(); if(view==="home"||PLAY) fresh(); }
 function openSheet(t,x={}){ $("#toast").hidden=true; U.sheet={t,...x}; drawSheet(true);
@@ -189,12 +189,12 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=71;   // the same number as in sw.js
+const VER=72;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
   if(v<=VER) return asked&&toast(`You have the newest version, ${VER}`);
-  if(!asked&&(U.sheet||["game","setup","share"].includes(U.view)||document.hidden)) return;
+  if(!asked&&(U.sheet||["game","setup","lineup","share"].includes(U.view)||document.hidden)) return;
   try{ const k="p10s-tried",t=JSON.parse(sessionStorage.getItem(k)||"[]"); if(!asked&&t[0]===v&&Date.now()-t[1]<6e4) return; sessionStorage.setItem(k,JSON.stringify([v,Date.now()])); }catch(e){ if(!asked) return; }
   location.reload();
 }
@@ -373,6 +373,15 @@ function setup(){
   <div class="chips" style="margin:16px 0 6px">${[["std","Standard"],["mix","Shuffled"],["own","Custom"]].map(x=>`<button data-a="set" data-v="${x[0]}" aria-pressed="${u.set===x[0]}">${x[1]}</button>`).join("")}</div>
   <div class="rows">${u.phases.map((p,i)=>`<div style="min-height:46px"><b style="width:24px">${i+1}</b>${u.set==="own"?`<input class="txt" maxlength="60" data-ph="${i}" aria-label="Phase ${i+1}" value="${esc(p)}">`:`<span>${esc(p)}</span>`}</div>`).join("")}</div>`:""}
   <div class="bar"><button class="btn pri ${s.length<2?"wait":""}" data-a="start">${s.length<2?"Choose at least 2 players":`Start with ${s.length} players`}</button></div>`;
+}
+
+// ───────── The line-up: before every new game, who is playing with all-time rank, title and win rate. Always fits on the screen: more players = smaller rows. The game (and its clock) starts at "Let's play" ─────────
+function lineup(){
+  const {ps}=U.intro,all=played(),T=titles(all),l=ps.map(q=>all.find(x=>x.p.id===q.id)||{p:q,n:0}).sort((a,b)=>(a.n?a.rk:99)-(b.n?b.rk:99)||az(a.p,b.p)),n=l.length,top=l.filter(x=>x.n&&x.w&&x.rk===l[0].rk);
+  const say=!l.some(x=>x.n)?"First game for everyone. No pressure.":top.length===1?`${esc(top[0].p.name)} is the one to beat.`:top.length?`${esc(names(top.map(x=>x.p.name)))} share the top spot.`:"Nobody here has won yet. Who's first?";
+  return `<div class="head"><button class="ib" data-a="unline" aria-label="Back">${BACK}</button><h1>The line-up</h1><span class="ib"></span></div>
+  <div class="lu ${n>9?"xs":n>6?"s":""}"><p class="dim sm">${say}</p><div class="lul">${l.map((x,i)=>{ const [t,c]=T.get(x.p.id)||["Back Again",""]; return `<div style="--d:${i*60}ms"><b class="lur r${x.n&&x.rk<4?x.rk:0}">${x.n?nth(x.rk):"New"}</b>${face(x.p)}<span class="grow"><b class="cut">${esc(x.p.name)}</b><span class="ti cut">${t}</span><span class="dim cut luc">${c}</span></span><span class="luw">${x.rn?`<b>${Math.round(x.rw/x.rn*100)}%</b><span class="dim">win rate</span>`:`<span class="dim">first game</span>`}</span></div>`; }).join("")}</div></div>
+  <div class="bar"><button class="btn pri" data-a="letsgo">Let's play</button></div>`;
 }
 
 // ───────── Game screen: scores are entered right on the list ─────────
@@ -829,8 +838,9 @@ const A={
   first(v){ U.setup.track=!!v; if(v) U.setup.first=v; render(); }, mode(v){ U.setup.mode=v; render(); }, more(){ U.setup.more=!U.setup.more; render(); },
   set(v){ const u=U.setup; if(v==="std") u.phases=[...STD]; if(v==="mix"){ const a=[...STD]; for(let i=9;i;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} u.phases=a; } u.set=v; render(); },
   start(){ const u=U.setup,used=[]; if(u.sel.length<2) return toast("Choose at least 2 players"); const ps=u.sel.map(id=>{const p=S.players.find(q=>q.id===id),pl=free(used,p.pl);used.push(pl);return {id,name:p.name,pl};});
-    begin(ps,{mode:u.mode,phases:u.phases.map((p,i)=>p.trim()||STD[i]),track:u.track,first:Math.max(0,u.sel.indexOf(u.first))}); },
-  again(v){ const g=S.games.find(x=>x.id===v); begin(g.players.map(({id,name,pl})=>({id,name,pl})),{mode:g.mode,phases:[...g.phases],track:g.track,first:dealer(g)}); },
+    toLine(ps,{mode:u.mode,phases:u.phases.map((p,i)=>p.trim()||STD[i]),track:u.track,first:Math.max(0,u.sel.indexOf(u.first))}); },
+  letsgo(){ const x=U.intro; if(!x) return; U.intro=null; begin(x.ps,x.o); }, unline(){ const x=U.intro; U.intro=null; go(x.back,{gid:x.gid}); },
+  again(v){ const g=S.games.find(x=>x.id===v); toLine(g.players.map(({id,name,pl})=>({id,name,pl})),{mode:g.mode,phases:[...g.phases],track:g.track,first:dealer(g)}); },
   resume:v=>go("game",{gid:v}), open:v=>go("result",{gid:v}),
   // ✓ or ✗; tapping the one already picked clears it again
   mk(v){ const [i,x]=v.split(",").map(Number),e=draft()[i],on=x?e.done:missed(e); e.auto=false;
@@ -905,6 +915,7 @@ const A={
   restore(){ const f=document.createElement("input"); f.type="file"; f.accept=".json,application/json"; f.onchange=async()=>{ try{ const raw=JSON.parse(await f.files[0].text()),d=clean(raw); if(raw.share) return toast("That file is for the friends app. It can't be restored here");
     ask({title:"Replace everything on this device?",text:`The backup has ${plural(d.games.length,"game")} and ${plural(d.players.length,"player")}. It replaces what is saved here now.${S.games.some(g=>g.lock)?" Your locked games stay.":""}`,yes:"Replace",fn(){ const L=S.games.filter(g=>g.lock); d.games=[...d.games.filter(g=>!L.some(x=>x.id===g.id)),...L]; S.players.forEach(p=>{ if(L.some(g=>g.players.some(q=>q.id===p.id))&&!d.players.some(q=>q.id===p.id||key(q.name)===key(p.name))) d.players.push(p); }); S=d; save(); backedUp(); go("home",{gid:null}); toast("Backup restored"); }}); }catch(e){ toast("That file isn't a Phase 10 Scorer backup"); } }; f.click(); }
 };
+function toLine(ps,o){ go("lineup",{intro:{ps,o,back:U.view,gid:U.gid}}); }
 function begin(ps,o){ const g={id:uid(),start:Date.now(),endAt:null,ended:false,paused:null,off:0,...o,players:ps,ov:{},rounds:[],rt:[],draft:ps.map(blank)}; S.games.push(g); save(); go("game",{gid:g.id}); }
 function saveRound(){
   const g=G(); if(g.paused) runClock(g); g.rounds.push(g.draft); g.rt.push(elapsed(g)); g.draft=newLine(g); const over=finished(g); if(over) stopClock(g); save(); go(over?"result":"game");
