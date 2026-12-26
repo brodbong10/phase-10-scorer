@@ -147,11 +147,11 @@ function liveTitles(g,k){
 const cl10=(g,st,i)=>g.mode==="classic"&&st.ph[i]===10;
 // ▲ ▼ places moved in the Players ranking. Only a finished game changes it, never a game being played
 const arrow=n=>n?`<b class="mv ${n>0?"up":"dn"}" role="img" aria-label="${n>0?"up":"down"} ${plural(Math.abs(n),"place")}">${n>0?"▲":"▼"}${Math.abs(n)}</b>`:"";
-// During a game everyone keeps the rank they had in the Players tab before it started (0 = no finished game yet, shown as New)
-const ranked=g=>{ const m=new Map(played().map(x=>[x.p.id,x.rk||0])); return g.players.map(p=>m.get(p.id)||0); };
-const rankText=n=>n?`Rank ${n}`:"New";
+// During a game the rank is the one in THIS game after the last round: most phases first, then fewest points (0 = no round played yet)
+const ranked=(st,k)=>k?ranks(st).rank:st.ph.map(()=>0);
+const rankText=n=>n?nth(n):"Start";
 function liveStrip(g,k){
-  const {st,act,out}=liveTitles(g,k),rk=ranked(g); act.sort((a,b)=>(rk[a]||99)-(rk[b]||99)||a-b);
+  const {st,act,out}=liveTitles(g,k),rk=ranked(st,k); act.sort((a,b)=>rk[a]-rk[b]||a-b);
   const F=facer(g.players); return `<div class="lb" aria-label="Players by rank">${act.map(i=>{const p=g.players[i],t=out[i];return `<div class="lc" style="--c:${COL[p.pl]}"><div class="row"><b class="sm" style="color:var(--c)">${rankText(rk[i])}</b><span class="dim sm">${cl10(g,st,i)?"10 done":`Phase ${t.ph}`}</span></div><div class="who">${F(i,"f26")}<b class="cut lnm">${esc(p.name)}</b></div><div class="row"><b class="lpt">${st.tot[i]}</b><b class="mc" aria-hidden="true">${cl10(g,st,i)?"✓":t.ph}</b></div><b class="sm lt">${esc(t.t)}</b><span class="dim sm lcm">${esc(t.c)}</span></div>`}).join("")}</div>`;
 }
 
@@ -182,7 +182,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(U.view==="game"); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=56;   // the same number as in sw.js
+const VER=57;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -371,11 +371,11 @@ const pp=(i,e,ph)=>`<div class="pp"><button class="mk" id="d${i}" data-a="mk" da
 const awUsed=e=>e&&e.aw?(e.aw===3?2:1):0, awText=e=>["2 steals left","1 steal left","No steals left"][awUsed(e)];
 const awRow=(i,e,name,bar)=>`<div class="awr" id="aw${i}"><div class="grow">${bar}<span class="awt sm" role="status">${awText(e)}</span></div>${[1,2].map(b=>`<button class="awc" data-a="aw" data-v="${i},${b}" aria-pressed="${!!((e.aw||0)&b)}" aria-label="${esc(name)}, steal ${b} used"><span></span></button>`).join("")}</div>`;
 function game(){
-  const g=G(),k=roundIx(),st=replay(g,k),rk=ranked(g),d=draft(),D=g.track?dealer(g,k):-1,[m,ft]=footText();
+  const g=G(),k=roundIx(),st=replay(g,k),rk=ranked(st,k),d=draft(),D=g.track?dealer(g,k):-1,[m,ft]=footText();
   return `<div class="head">${U.edit?`<button class="ib" data-a="editoff" aria-label="Stop correcting">${X_}</button>`:`<button class="ib" data-a="tab" data-v="home" aria-label="Save and go home">${BACK}</button>`}<div>${U.edit?"Correct round":"Round"} ${k+1}${U.edit?"":`<br><button id="clock" data-a="pause" aria-label="Game time, tap to pause or continue">${clockText(g)}</button>`}</div>${U.edit?`<span class="ib"></span>`:`<button class="ib" data-a="sheet" data-v="opts" aria-label="Game options">${MORE}</button>`}</div>
   ${U.edit?"":liveStrip(g,k)}
   ${g.players.map((p,i)=>{const e=d[i],ph=Math.min(10,st.ph[i]+1); if(!e) return U.edit?"":`<div class="pl"><div class="nm">${esc(p.name)}</div><span class="dim sm">Joins in round ${p.join.k+1}</span></div>`;
-   return `<div class="pl" style="--c:${COL[p.pl]}"><div class="top"><div class="grow"><div class="who">${camera(p)}<span class="nm cut">${esc(p.name)}</span></div><div class="row" style="gap:2px 8px;flex-wrap:wrap"><b style="white-space:nowrap">${fin(g,st,i)?"Phase 10 done":`Phase ${ph}`}</b>${D===i?`<span class="tag">Dealer</span>`:""}</div><div class="dim sm">${fin(g,st,i)?"Go out to win":esc(g.phases[ph-1])}</div><div class="dim sm">${plural(st.tot[i],"point")}${U.edit?"":`, <span style="white-space:nowrap">${rankText(rk[i]).toLowerCase()}</span>`}</div></div>
+   return `<div class="pl" style="--c:${COL[p.pl]}"><div class="top"><div class="grow"><div class="who">${camera(p)}<span class="nm cut">${esc(p.name)}</span></div><div class="row" style="gap:2px 8px;flex-wrap:wrap"><b style="white-space:nowrap">${fin(g,st,i)?"Phase 10 done":`Phase ${ph}`}</b>${D===i?`<span class="tag">Dealer</span>`:""}</div><div class="dim sm">${fin(g,st,i)?"Go out to win":esc(g.phases[ph-1])}</div><div class="dim sm">${plural(st.tot[i],"point")}${U.edit||!rk[i]?"":`, <span style="white-space:nowrap">${rankText(rk[i])}</span>`}</div></div>
    <div class="ctl">${g.mode==="shared"?"":fin(g,st,i)?`<div class="fin">All 10 phases done</div>`:pp(i,e,ph)}<div class="step"><button data-a="nud" data-v="${i},-5" aria-label="${esc(p.name)}, minus 5">−</button><input id="s${i}" class="${e.pts%5?"odd":""}" data-pts="${i}" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="–" aria-label="Points for ${esc(p.name)}" value="${e.pts??""}"><button data-a="nud" data-v="${i},5" aria-label="${esc(p.name)}, plus 5">+</button></div></div></div>${awRow(i,e,p.name,steps(st.ph[i],p.pl))}</div>`}).join("")}
   ${U.edit?"":`<button class="btn ghost" style="margin-top:18px" data-a="sheet" data-v="join">Add a player</button>`}
   <div class="bar"><button id="foot" class="btn pri ${m?"wait":""}" data-a="submit">${ft}</button></div>`;
