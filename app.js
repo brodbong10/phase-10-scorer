@@ -193,7 +193,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=73;   // the same number as in sw.js
+const VER=74;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -1019,7 +1019,16 @@ document.addEventListener("pointerup",ev=>{ if(!sw||ev.pointerId!==sw.id){ if(no
   if(full) A.delp(v); else if(dx<-36||dx>36){ const n=dx<0?v:U.bin===v?null:U.bin; if(n!==U.bin){ U.bin=n; render(); } } });
 document.addEventListener("pointercancel",swEnd); addEventListener("scroll",bubOff,{passive:true});
 
-document.addEventListener("click",ev=>{ if(Date.now()<noClick&&ev.target.closest(".ppl")){ noClick=0; return; } if(ev.target.id==="sheet") return closeSheet(); const b=ev.target.closest("[data-a]"); if(b&&!b.disabled&&may(b.dataset.a)) A[b.dataset.a](b.dataset.v); });
+// − and + on the scores: hold to keep counting by 5, faster after a second. A tap still does one step. It stops when the finger lifts or slides away, and at 0
+let nh=null, nudded=0;
+function nudStop(){ if(!nh) return; clearTimeout(nh.t); if(nh.n) nudded=Date.now()+400; nh.b.classList.remove("held"); nh=null; }
+function nudStep(){ if(!nh||U.view!=="game"||!nh.b.isConnected) return nudStop(); const [i,d]=nh.v.split(",").map(Number),e=draft()[i]; if(!e||(d<0&&!(e.pts>0)&&nh.n)) return nudStop(); nh.n++; nh.b.classList.add("held"); A.nud(nh.v); nh.t=setTimeout(nudStep,nh.n<10?110:55); }
+document.addEventListener("pointerdown",ev=>{ nudStop(); const b=ev.target.closest&&ev.target.closest('.step [data-a="nud"]'); if(!b||ev.button) return; nudded=0; nh={b,v:b.dataset.v,id:ev.pointerId,x:ev.clientX,y:ev.clientY,n:0,t:setTimeout(nudStep,400)}; });
+document.addEventListener("pointermove",ev=>{ if(nh&&ev.pointerId===nh.id&&Math.hypot(ev.clientX-nh.x,ev.clientY-nh.y)>40) nudStop(); });
+["pointerup","pointercancel"].forEach(k=>document.addEventListener(k,ev=>{ if(nh&&ev.pointerId===nh.id) nudStop(); })); addEventListener("blur",nudStop); document.addEventListener("visibilitychange",nudStop);
+document.addEventListener("touchmove",ev=>{ if(nh&&nh.n&&ev.cancelable) ev.preventDefault(); },{passive:false});   // a finger that trembles while counting must not scroll the page
+document.addEventListener("contextmenu",ev=>{ if(ev.target.closest&&ev.target.closest(".step")&&!ev.target.closest("input")) ev.preventDefault(); });
+document.addEventListener("click",ev=>{ if(Date.now()<nudded&&ev.target.closest('[data-a="nud"]')){ nudded=0; return; } if(Date.now()<noClick&&ev.target.closest(".ppl")){ noClick=0; return; } if(ev.target.id==="sheet") return closeSheet(); const b=ev.target.closest("[data-a]"); if(b&&!b.disabled&&may(b.dataset.a)) A[b.dataset.a](b.dataset.v); });
 document.addEventListener("input",ev=>{
   const t=ev.target;
   if(t.dataset.pts){ const i=+t.dataset.pts; t.value=t.value.replace(/\D/g,""); setPts(draft()[i],t.value===""?null:+t.value); patch(i,true); }
