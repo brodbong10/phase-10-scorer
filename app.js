@@ -13,7 +13,7 @@ const MAXP = 8, COL = ["#338ced","#e76624","#00a888","#d28e05","#e24d8b","#0aac2
 // game.lock = can't be deleted until it is unlocked · game.nt = no times known (a past game that was pasted in)
 // rounds[k][i] = {pts,done,auto,man,aw} (aw: 1 = first AW used, 2 = second, 3 = both) or null when that player had not joined yet · rt[k] = game clock when round k+1 ended
 // The friends app (friends.html) is this same code with GUEST on: it only shows what was sent from the Share tab. It has its own place on the device, so it never touches the scorer
-// Three names: Creator app = this app logged in, Play app = this app without a login, Watch app = friends.html
+// Three names: Creator app = this app logged in, Play app = this app without a login, Watch app = friends.html, and live.html for live links (the same page with another name, so a chat shows "Watch Live")
 // PLAY = the Watch app opened with one live game from a Play app. It has its own place too, so the creator's scores a viewer already had stay as they were
 const GUEST = !!window.P10GUEST, PLAY = GUEST && /[?&]play\b/.test(location.search), KEY = PLAY ? "phase10scorer.play" : GUEST ? "phase10scorer.guest" : "phase10scorer.v1";
 let S = {v:2,players:[],games:[]}, STORE_OK = true;
@@ -189,7 +189,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=70;   // the same number as in sw.js
+const VER=71;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -571,7 +571,7 @@ function shareTab(){
   <p class="dim sm" style="margin-top:10px">Titles, ranks and win rates come from the games. Send all games to show the same numbers as yours.</p>`:""}
   ${L.length?`<h2>Players <span class="dim sm">${n.length} of ${L.length}</span></h2>${must.size?`<p class="dim sm" style="margin-bottom:10px">Everyone in a chosen game comes along.</p>`:""}<div class="chips">${L.map(p=>`<button data-a="shp" data-v="${p.id}" aria-pressed="${must.has(p.id)||u.p.has(p.id)}">${esc(p.name)}</button>`).join("")}</div>`:""}
   ${pics?`<h2>Photos</h2><div class="chips"><button data-a="shpic" data-v="1" aria-pressed="${u.pic}">With photos</button><button data-a="shpic" data-v="" aria-pressed="${!u.pic}">Without photos</button></div><p class="dim sm" style="margin-top:10px">Photos travel small, and make the link longer.</p>`:""}
-  <button class="btn ${ON?"":"pri"}" style="margin-top:26px" data-a="shlink" ${n.length||u.g.size?"":"disabled"}>${n.length||u.g.size?`Send the link: ${[u.g.size?plural(u.g.size,"game"):"",n.length?plural(n.length,"player"):""].filter(Boolean).join(", ")}`:"Choose something to share"}</button>
+  <button class="btn ${ON||pl?"":"pri"}" style="margin-top:26px" data-a="shlink" ${n.length||u.g.size?"":"disabled"}>${n.length||u.g.size?`Send a copy: ${[u.g.size?plural(u.g.size,"game"):"",n.length?plural(n.length,"player"):""].filter(Boolean).join(", ")}`:"Choose something to share"}</button>${ON?"":`<p class="dim sm" style="margin-top:10px">A copy keeps showing these scores. After new games, send a new one.</p>`}
   ${ON?"":onlineBox()}${tabs()}`;
 }
 function shareData(){ const u=U.sh,must=inGames(); return {share:1,made:Date.now(),v:2,players:S.players.filter(p=>must.has(p.id)||u.p.has(p.id)).map(({photo,...p})=>u.pic&&photo?{...p,photo}:p),
@@ -656,9 +656,15 @@ async function push(){
   finally{ busy=false; } }
 addEventListener("online",()=>{ later(); if(GUEST) pull(); });
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){ if(ON&&ON.id) push(); else pushLive(); } else { later(); if(GUEST) pull(); } });
+// The login box stays hidden, so nobody with the Play app tries it. It shows on a device that has been logged in before, or after 7 quick taps on the logo on Home
+const OWN=KEY+".own"; if(ON) try{ localStorage.setItem(OWN,1); }catch(e){}
+let ownNow=false, taps=[];
+function showLogin(){ ownNow=true; if(U.view!=="share") A.tab("share"); else render(); $("#onmail")?.scrollIntoView({block:"center"}); }
+if(!GUEST) document.addEventListener("click",ev=>{ if(!ev.target.classList?.contains("logo")||ON) return; const t=Date.now(); taps=taps.filter(x=>t-x<4000); taps.push(t); if(taps.length>=7){ taps=[]; showLogin(); } });
 function onlineBox(){
+  if(!ON&&!ownNow&&!localStorage.getItem(OWN)) return "";
   if(ON) return `<h2>Online</h2><p class="dim sm" id="onst" role="status" style="margin-bottom:12px">${onMsg||"Online"}</p><button class="btn pri" data-a="onlink">Send the link</button><button class="btn" data-a="livelink">Send the live link</button><p class="dim sm" style="margin:10px 0 14px">Always the same short link. It shows every game, names and photos, and changes by itself after each round. The live link opens straight on the game being played. Anyone who has a link can look.</p><button class="btn" data-a="onout">Log out on this device</button><button class="btn bad" data-a="onstop">Take everything offline</button>`;
-  return `<h2 style="margin-top:44px">Online</h2><p class="dim sm">One short link that never changes and always shows the newest scores.</p><p class="sm" style="margin-top:8px"><b>Only the creator of this app can log in here.</b> <span class="dim">You don't need it: games, players, history, backups and live links all work without it.</span></p>
+  return `<h2 style="margin-top:44px">Online</h2><p class="dim sm">One short link that never changes and always shows the newest scores.</p><p class="sm" style="margin-top:8px"><b>Only the creator of this app can log in here.</b></p>
   <form id="onform" style="margin-top:12px"><input class="txt" id="onmail" type="email" autocomplete="username" autocapitalize="off" placeholder="Email" aria-label="Email"><input class="txt" id="onpass" style="margin-top:10px" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password"><p class="bad sm" id="onerr" role="alert" style="min-height:26px;padding-top:4px"></p><button class="btn" id="onbtn">Log in and go online</button></form>
   <p class="dim sm" style="margin-top:10px">This puts all your games, names and photos online. Anyone with the link can see them, so ask your friends first.</p>`; }
 document.addEventListener("submit",ev=>{ if(ev.target.id==="onform"){ ev.preventDefault(); goOnline(); } });
@@ -668,7 +674,7 @@ async function goOnline(){
   try{ const s=logged(await cloud("/auth/v1/token?grant_type=password",{method:"POST",body:{email:m,password:w}})),dev=localStorage.getItem(KEY+".dev")||uid(); localStorage.setItem(KEY+".dev",dev);
     const [old]=await cloud(`${REST}?select=id,updated_at,dev:data->>dev`,{at:s.at});
     const start=async()=>{ const body={data:{...boardData(),dev},updated_at:new Date().toISOString()},[b]=await cloud(REST+(old?`?id=eq.${old.id}&select=id`:"?select=id"),{method:old?"PATCH":"POST",at:s.at,prefer:"return=representation",body}); if(!b) throw new Error("gone");
-      ON={...s,id:b.id,dev}; sent=""; onMsg=`Online and up to date, ${clockAt(Date.now())}`; keepOn(); if(U.view==="share") render(); toast("Online. Send the link to your friends"); };
+      ON={...s,id:b.id,dev}; try{ localStorage.setItem(OWN,1); }catch(e){} sent=""; onMsg=`Online and up to date, ${clockAt(Date.now())}`; keepOn(); if(U.view==="share") render(); toast("Online. Send the link to your friends"); };
     if(old&&old.dev!==dev){ err(""); const bring=async()=>{ try{ const [b]=await cloud(`${REST}?id=eq.${old.id}&select=data`,{at:s.at}),d=clean(b.data); S=d; save(); go("home",{gid:null}); await start(); toast(`Your ${plural(done().length,"game")} and ${plural(S.players.length,"player")} are on this device now`); }catch(e){ toast("That didn't work. Try again"); } };
       return ask({title:"Your scores are already online",text:`Another device sent them on ${longDay(old.updated_at)}. New phone? Get them here. Or replace them with the ${plural(done().length,"game")} and ${plural(S.players.length,"player")} on this device. The link stays the same.`,alt:"Get them on this device",altFn:()=>S.games.length||S.players.length?ask({title:"Replace what is on this device?",text:`The ${plural(S.games.length,"game")} and ${plural(S.players.length,"player")} saved here are replaced by the ones that are online.`,yes:"Yes, get the online ones",bad:true,fn:bring}):bring(),yes:"Replace the online ones",bad:true,fn:()=>start().catch(()=>toast("That didn't work. Try again"))}); }
     await start();
@@ -692,8 +698,8 @@ const sameCopy=()=>{ const g="phase10scorer.guest",c=localStorage.getItem(BOARD)
 async function peek(){ const c=lvCode(); if(!c) return; try{ const j=await cloud("/rest/v1/rpc/get_board",{method:"POST",body:{code:c}}); lvOn=!!j&&clean(j.data).games.some(g=>!finished(g)); }catch(e){ return; } const d=$("nav .ld"); if(d&&lvCode()) d.classList.toggle("on",lvOn); }
 if(GUEST&&!PLAY){ setInterval(()=>{ if(!document.hidden) peek(); },40000); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) peek(); }); }
 let pulled=0; if(GUEST) setInterval(()=>{ const w=U.view==="watch"; if(document.hidden||!(w||PLAY||live().length)||Date.now()-pulled<(w&&live().length?19000:39000)) return; pulled=Date.now(); pull(); },5000);
-// The live link: friends.html?live#b=code opens straight on the game being played. The code stays after the #, so the same link also works in an older copy of the app
-const liveUrl=()=>{ const id=GUEST?localStorage.getItem(BOARD):ON&&ON.id; if(id) return new URL("friends.html?live"+(PLAY?"&play":""),location.href).href+"#b="+id; return !GUEST&&!ON&&LV&&LV.gid===U.gid?new URL("friends.html?live&play",location.href).href+"#b="+LV.id:""; };
+// The live link: live.html?live#b=code opens straight on the game being played. The code stays after the #, so the same link also works in an older copy of the app
+const liveUrl=()=>{ const id=GUEST?localStorage.getItem(BOARD):ON&&ON.id; if(id) return new URL("live.html?live"+(PLAY?"&play":""),location.href).href+"#b="+id; return !GUEST&&!ON&&LV&&LV.gid===U.gid?new URL("live.html?live&play",location.href).href+"#b="+LV.id:""; };
 async function sendUrl(title,url){ if(navigator.share){ try{ return await navigator.share({title,url}); }catch(e){ if(e.name==="AbortError") return; } }
   try{ await navigator.clipboard.writeText(url); toast("Link copied. Paste it in a message"); }catch(e){ toast(url); } }
 function watch(){
@@ -774,31 +780,31 @@ function newPlayer(name){ name=big(name); const p={id:uid(),name,pl:free(S.playe
 // ───────── Actions ─────────
 const redraw=()=>{save();render();};
 const A={
-  close:closeSheet, tab:v=>{ U.sh=null; if(v==="watch"&&lvCode()) return location.assign("friends.html?live&play#b="+lvCode()); if(PLAY&&v==="home"){ if(U.view==="result") v="watch"; else if(sameCopy()) return location.assign("friends.html"); } go(v); },
+  close:closeSheet, tab:v=>{ U.sh=null; if(v==="watch"&&lvCode()) return location.assign("live.html?live&play#b="+lvCode()); if(PLAY&&v==="home"){ if(U.view==="result") v="watch"; else if(sameCopy()) return location.assign("friends.html"); } go(v); },
   // Share tab
   shg(v){ const a=done(); U.sh.g=new Set(v==="all"?a.map(g=>g.id):v==="last"?[a[0].id]:[]); render(); },
   shpic(v){ U.sh.pic=!!v; render(); },
   shgame(v){ const s=U.sh.g; s.delete(v)||s.add(v); render(); },
   shp(v){ if(inGames().has(v)) return toast(`${S.players.find(p=>p.id===v).name} played in a chosen game, so comes along`); const s=U.sh.p; s.delete(v)||s.add(v); render(); },
   // Online
-  async onlink(){ if(!ON) return; const url=new URL("friends.html",location.href).href+"#b="+ON.id; push(); return sendUrl("Phase 10 scores",url); },
+  async onlink(){ if(!ON) return; const url=new URL("friends.html",location.href).href+"#b="+ON.id; push(); return sendUrl("Phase 10: Scores",url); },
   watch(){ go("watch"); },
   // Play app only: everything on this phone, and the live game online. Never when logged in (the creator)
   wipe(){ if(GUEST||ON) return; const n=[S.games.length?plural(S.games.length,"game"):"",S.players.length?plural(S.players.length,"player"):""].filter(Boolean).join(" and ");
     ask({title:"Delete all your data?",text:`Your ${n}, with all photos, are deleted from this phone, locked games too. A game you share live is taken offline. A backup is the only way to get them back.`,alt:"Save a backup first",altFn:()=>A.backup(),yes:"Delete everything",bad:true,fn(){
       ask({title:"Are you really sure?",text:"This can't be undone.",yes:"Yes, delete everything",bad:true,async fn(){ if(ON) return; const v=LV; LV=null; clearTimeout(lvT); render();
         if(v) try{ for(let i=0;lvBusy&&i<100;i++) await new Promise(f=>setTimeout(f,200)); await dropLive(v); }catch(e){ LV??=v; return toast("Nothing is deleted: your live game can't be taken offline now. Check your internet and try again"); }
-        lvSent=""; [KEY,LVKEY,MEKEY,BK,KEY+".dev"].forEach(k=>localStorage.removeItem(k)); S={v:2,players:[],games:[]}; U.sh=U.setup=null; U.sf=undefined; go("home",{gid:null}); toast("Everything is deleted"); }}); }}); },
+        lvSent=""; [KEY,LVKEY,MEKEY,BK,OWN,KEY+".dev"].forEach(k=>localStorage.removeItem(k)); S={v:2,players:[],games:[]}; ownNow=false; U.sh=U.setup=null; U.sf=undefined; go("home",{gid:null}); toast("Everything is deleted"); }}); }}); },
   // Watch app: only what this phone keeps. The scores themselves belong to who sent the link
   forget(){ if(!GUEST) return; ask({title:"Remove from this phone?",text:"All scores the Watch app saved on this phone are removed. Nothing changes for the person who sent them, and their link brings them back.",yes:"Remove",bad:true,fn(){
     ["phase10scorer.guest","phase10scorer.play"].forEach(k=>["",".made",".board",".lv"].forEach(x=>localStorage.removeItem(k+x))); history.replaceState(null,"","friends.html"); location.reload(); }}); },
   lvstop(){ ask({title:"Stop the live link?",text:"The game is deleted from the internet and the link stops working. Everything stays on this phone.",yes:"Stop it",bad:true,async fn(){ const v=LV; if(!v) return render(); LV=null; lvSent=""; localStorage.removeItem(MEKEY); render(); try{ await dropLive(v); keepLv(); toast("The live link is off"); }catch(e){ LV??=v; toast("That didn't work, it is still online. Check your internet and try again"); } }}); },
-  livelink(v){ if(v) U.gid=v; const url=liveUrl(); if(U.sheet) closeSheet(); if(!url) return GUEST?undefined:startLive(); if(!GUEST) ON?push():pushLive(); return sendUrl("Watch our Phase 10 game live",url); },
+  livelink(v){ if(v) U.gid=v; const url=liveUrl(); if(U.sheet) closeSheet(); if(!url) return GUEST?undefined:startLive(); if(!GUEST) ON?push():pushLive(); return sendUrl("Phase 10: Watch Live",url); },
   onout(){ ask({title:"Log out on this device?",text:"Your friends still see the scores that are online now, but new rounds aren't sent until you log in again.",yes:"Log out",fn(){ const me=ON; ON=null; sent=""; onMsg=""; keepOn(); render(); if(me) cloud("/auth/v1/logout?scope=local",{method:"POST",at:me.at}).catch(()=>{}); }}); },
   onstop(){ ask({title:"Take everything offline?",text:"The names, photos and scores are deleted from the internet, and the link stops working. Everything stays on this device.",yes:"Take it offline",bad:true,async fn(){ const me=ON; if(!me) return;
     try{ await cloud(`${REST}?id=eq.${me.id}`,{method:"DELETE",at:await token()}); ON=null; sent=""; onMsg=""; keepOn(); render(); toast("Everything is offline"); }catch(e){ toast("That didn't work, it is still online. Check your internet and try again"); } }}); },
   async shlink(){ let url; try{ url=new URL("friends.html"+(ON?"":"?lv="+meLv().id),location.href).href+"#s="+await packShare(shareData()); }catch(e){ return toast("The link could not be made. Try fewer games"); }
-    if(navigator.share){ try{ return await navigator.share({title:"Phase 10 scores",url}); }catch(e){ if(e.name==="AbortError") return; } }
+    if(navigator.share){ try{ return await navigator.share({title:"Phase 10: Scores",url}); }catch(e){ if(e.name==="AbortError") return; } }
     try{ await navigator.clipboard.writeText(url); toast("Link copied. Paste it in a message"); }catch(e){ toast("Couldn't share the link. Try again"); } },
   // Players tab, Share: groups, several or one
   pshare(){ openSheet("people2",{sel:new Set(S.players.map(p=>p.id))}); makePeople(U.sheet); },
