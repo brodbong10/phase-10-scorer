@@ -187,7 +187,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=65;   // the same number as in sw.js
+const VER=66;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -200,6 +200,17 @@ setInterval(()=>{ const c=$("#clock"),g=G(); if(c&&g) c.textContent=clockText(g)
 // Watch Live: the time runs on the viewer's own phone from when the game began, so it isn't behind. Only a pause arrives with the next check
 const liveTime=g=>{ const t=elapsed(g),k=g.rounds.length,l=k?g.rt[k-1]:0; return `<span><b>${hms(t)}</b>${g.paused?"paused":"game time"}</span>${l==null||l>t?"":`<span><b>${hms(t-l)}</b>this round</span>`}`; };
 const clockText=g=>g.paused?hms(elapsed(g))+" paused":hms(elapsed(g));
+
+// Backup question, each time the app is opened: only for who isn't logged in (their games are nowhere else), and only when something is new since the last backup.
+// Not in the middle of a game, and not twice within 10 minutes (the app can start again by itself for an update)
+const BK=KEY+".bk", bkMark=()=>{ const t=JSON.stringify([S.players,done()]); let h=0; for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))|0; return t.length+"."+h; };
+function backedUp(){ try{ localStorage.setItem(BK,bkMark()); }catch(e){} }
+function askBackup(){
+  if(GUEST||ON||U.view!=="home"||U.sheet||!done().length||live().some(g=>g.start>Date.now()-432e5)) return;
+  try{ if(localStorage.getItem(BK)===bkMark()||Date.now()-sessionStorage.getItem("p10s-bk")<6e5) return; sessionStorage.setItem("p10s-bk",Date.now()); }catch(e){}
+  ask({title:"Save a backup now?",text:`Your ${plural(done().length,"game")} and ${plural(S.players.length,"player")} are only on this phone. With a backup you can get them back if the app is deleted or the phone is lost. Choose Save to Files to keep it.`,yes:"Save a backup",no:"Not now",fn:()=>A.backup()});
+}
+let hid=0; document.addEventListener("visibilitychange",()=>{ if(document.hidden) hid=Date.now(); else if(hid&&Date.now()-hid>18e5) askBackup(); });
 
 // ───────── Home, history, stats ─────────
 const tabs=()=>`<div class="bar"><nav>${[["home","Home"],["history","History"],...(GUEST&&liveUrl()?[["watch",`<i class="ld${live().length?" on":""}" aria-hidden="true"></i>Watch Live`]]:[]),["stats","Stats"],["players","Players"],...(GUEST?[]:[["share","Share"]])].map(t=>`<button data-a="tab" data-v="${t[0]}" ${U.view===t[0]?'aria-current="page"':""}>${t[1]}</button>`).join("")}</nav></div>`;
@@ -632,7 +643,8 @@ async function goOnline(){
     const [old]=await cloud(`${REST}?select=id,updated_at,dev:data->>dev`,{at:s.at});
     const start=async()=>{ const body={data:{...boardData(),dev},updated_at:new Date().toISOString()},[b]=await cloud(REST+(old?`?id=eq.${old.id}&select=id`:"?select=id"),{method:old?"PATCH":"POST",at:s.at,prefer:"return=representation",body}); if(!b) throw new Error("gone");
       ON={...s,id:b.id,dev}; sent=""; onMsg=`Online and up to date, ${clockAt(Date.now())}`; keepOn(); if(U.view==="share") render(); toast("Online. Send the link to your friends"); };
-    if(old&&old.dev!==dev){ err(""); return ask({title:"Send from this device now?",text:`Scores are already online, sent by another device on ${longDay(old.updated_at)}. They are replaced by the ${plural(done().length,"game")} and ${plural(S.players.length,"player")} on this device. The link stays the same.`,yes:"Replace them",bad:true,fn:()=>start().catch(()=>toast("That didn't work. Try again"))}); }
+    if(old&&old.dev!==dev){ err(""); const bring=async()=>{ try{ const [b]=await cloud(`${REST}?id=eq.${old.id}&select=data`,{at:s.at}),d=clean(b.data); S=d; save(); go("home",{gid:null}); await start(); toast(`Your ${plural(done().length,"game")} and ${plural(S.players.length,"player")} are on this device now`); }catch(e){ toast("That didn't work. Try again"); } };
+      return ask({title:"Your scores are already online",text:`Another device sent them on ${longDay(old.updated_at)}. New phone? Get them here. Or replace them with the ${plural(done().length,"game")} and ${plural(S.players.length,"player")} on this device. The link stays the same.`,alt:"Get them on this device",altFn:()=>S.games.length||S.players.length?ask({title:"Replace what is on this device?",text:`The ${plural(S.games.length,"game")} and ${plural(S.players.length,"player")} saved here are replaced by the ones that are online.`,yes:"Yes, get the online ones",bad:true,fn:bring}):bring(),yes:"Replace the online ones",bad:true,fn:()=>start().catch(()=>toast("That didn't work. Try again"))}); }
     await start();
   }catch(e){ err(e.status===400?"The email or password isn't right":e.status===429?"Too many tries. Wait a minute":"Can't reach the online storage. Are you online?"); } }
 // Friends app: get the newest scores. What came last stays on the phone, so it also opens without internet
@@ -711,8 +723,8 @@ const SH={
   past(){ return shHead("Add games from text","Paste the text of one game, or of many. You see the details before anything is saved.")+`<textarea class="txt" id="pgame" rows="5" style="margin-top:12px;resize:none" aria-label="Text of the games" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert"></p>${navigator.clipboard?.readText?`<button class="btn pri" data-a="pastego">Paste and check</button><button class="btn" data-a="pastok">Check the text</button>`:`<button class="btn pri" data-a="pastok">Check the text</button>`}`; },
   astext(x){ return shHead("This game as text","Send it to a friend. In their app: History, then Add games from text. Names and ranking come along.")+`<textarea class="txt" id="gtext" rows="6" readonly style="margin:12px 0 16px;resize:none;font-size:16px" aria-label="Game text">${esc(gameText(S.games.find(g=>g.id===x.v)))}</textarea><button class="btn pri" data-a="copyt">Copy</button>${navigator.share?`<button class="btn" data-a="sendt">Share</button>`:""}`; },
   photo(x){ const p=S.players.find(q=>q.id===x.id); return shHead(esc(p.name))+`<img class="bigface" src="${p.photo}" alt="Photo of ${esc(p.name)}"><button class="btn pri" data-a="newphoto" data-v="${p.id}">Change the photo</button><button class="btn bad" data-a="nophoto" data-v="${p.id}">Remove the photo</button>`; },
-  menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">Games are kept only on this device. A backup is a file you can store or move to another phone.</p><button class="btn" style="margin-top:16px" data-a="update">Check for updates<span class="dim sm" style="font-weight:500;margin-left:10px">You have version ${VER}</span></button>`; },
-  ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p><button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
+  menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">${ON?"Games are kept on this device, and a copy is online.":"Games are kept only on this device."} A backup is a file you can store or move to another phone.</p><button class="btn" style="margin-top:16px" data-a="update">Check for updates<span class="dim sm" style="font-weight:500;margin-left:10px">You have version ${VER}</span></button>`; },
+  ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p>${x.alt?`<button class="btn pri" data-a="alt">${x.alt}</button>`:""}<button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
 };
 const ask=o=>openSheet("ask",o);
 // Names are letters only, of any language, with spaces between words. A name saved earlier may keep what it has until it is changed
@@ -758,6 +770,7 @@ const A={
     if(v==="delq"&&finished(G())) return ask({title:"Take it off the home screen?",text:"History and stats keep it, with its date, times and every round.",yes:"Take it off",fn(){G().hidden=true;save();go("history",{gid:null});toast("Kept in history and stats");}});
     if(v==="delq") return ask({title:"Delete this game?",text:"It isn't finished, so all its rounds are removed. This can't be undone.",yes:"Delete game",bad:true,fn(){S.games=S.games.filter(g=>g.id!==U.gid);save();go("home",{gid:null});}});
     openSheet(v); },
+  alt(){ const f=U.sheet.altFn; U.sheet=null; drawSheet(); f(); },
   yes(){ const f=U.sheet.fn; U.sheet=null; drawSheet(); f(); },
   new(){ const l=byDate([...S.games])[0],sel=l?l.players.map(p=>p.id).filter(id=>S.players.some(p=>p.id===id)).sort((a,b)=>seat(a)-seat(b)):[]; U.setup={sel,show:l&&sel.length?[...sel]:S.players.map(p=>p.id),track:true,first:sel[0]??null,mode:"classic",set:"std",phases:[...STD]}; go("setup"); if(!S.players.length) openSheet("player"); },
   pick(v){ const u=U.setup,s=u.sel,k=s.indexOf(v); if(k>=0)s.splice(k,1); else if(s.length>=MAXP) return toast(`Up to ${MAXP} players`); else s.push(v); if(!s.includes(u.first)) u.first=s[0]??null; render(); },
@@ -839,9 +852,9 @@ const A={
     p??=newPlayer(n); if(x.photo) givePhoto(p,x.photo); g.players.push({id:p.id,name:p.name,pl:free(g.players.map(q=>q.pl),p.pl),join:{k:g.rounds.length,t:Date.now(),ph:x.ph,pts:x.pts}}); g.rounds.forEach(r=>r.push(null)); g.draft.push(blank());
     save(); closeSheet(); toast(`${p.name} joined in round ${g.rounds.length+1}`); },
   share(){ if(!poster||poster.id!==U.gid) return toast("Making the picture, tap again in a second"); giveFile(poster.b,`Phase 10 ${new Date(G().start).toISOString().slice(0,10)}.png`,"Phase 10 result"); },
-  async backup(){ if(await giveFile(new Blob([JSON.stringify(S)],{type:"application/json"}),`phase-10-scorer-${new Date().toISOString().slice(0,10)}.json`,"Phase 10 Scorer backup")) toast("Backup ready"); },
+  async backup(){ if(await giveFile(new Blob([JSON.stringify(S)],{type:"application/json"}),`phase-10-scorer-${new Date().toISOString().slice(0,10)}.json`,"Phase 10 Scorer backup")){ backedUp(); toast("Backup ready"); } },
   restore(){ const f=document.createElement("input"); f.type="file"; f.accept=".json,application/json"; f.onchange=async()=>{ try{ const raw=JSON.parse(await f.files[0].text()),d=clean(raw); if(raw.share) return toast("That file is for the friends app. It can't be restored here");
-    ask({title:"Replace everything on this device?",text:`The backup has ${plural(d.games.length,"game")} and ${plural(d.players.length,"player")}. It replaces what is saved here now.${S.games.some(g=>g.lock)?" Your locked games stay.":""}`,yes:"Replace",fn(){ const L=S.games.filter(g=>g.lock); d.games=[...d.games.filter(g=>!L.some(x=>x.id===g.id)),...L]; S.players.forEach(p=>{ if(L.some(g=>g.players.some(q=>q.id===p.id))&&!d.players.some(q=>q.id===p.id||key(q.name)===key(p.name))) d.players.push(p); }); S=d; save(); go("home",{gid:null}); toast("Backup restored"); }}); }catch(e){ toast("That file isn't a Phase 10 Scorer backup"); } }; f.click(); }
+    ask({title:"Replace everything on this device?",text:`The backup has ${plural(d.games.length,"game")} and ${plural(d.players.length,"player")}. It replaces what is saved here now.${S.games.some(g=>g.lock)?" Your locked games stay.":""}`,yes:"Replace",fn(){ const L=S.games.filter(g=>g.lock); d.games=[...d.games.filter(g=>!L.some(x=>x.id===g.id)),...L]; S.players.forEach(p=>{ if(L.some(g=>g.players.some(q=>q.id===p.id))&&!d.players.some(q=>q.id===p.id||key(q.name)===key(p.name))) d.players.push(p); }); S=d; save(); backedUp(); go("home",{gid:null}); toast("Backup restored"); }}); }catch(e){ toast("That file isn't a Phase 10 Scorer backup"); } }; f.click(); }
 };
 function begin(ps,o){ const g={id:uid(),start:Date.now(),endAt:null,ended:false,paused:null,off:0,...o,players:ps,ov:{},rounds:[],rt:[],draft:ps.map(blank)}; S.games.push(g); save(); go("game",{gid:g.id}); }
 function saveRound(){
@@ -935,5 +948,5 @@ document.addEventListener("keydown",ev=>{ if(ev.key==="Escape"&&U.sheet) closeSh
 function scrub(ev){ const c=ev.target.closest&&ev.target.closest("[data-chart]"); if(!c||(ev.type==="pointermove"&&ev.pointerType!=="mouse"&&!ev.pressure)) return;
   const b=c.getBoundingClientRect(),R=G().rounds.length,x=(ev.clientX-b.left)/b.width*330,k=Math.max(0,Math.min(R,Math.round((x-CX.l)/(CX.r-CX.l)*R))); if(k!==U.scrub){ U.scrub=k; $("#chart").innerHTML=chart(G()); } }
 document.addEventListener("pointerdown",scrub); document.addEventListener("pointermove",scrub);
-go("home"); openLink(); if(GUEST&&!location.hash) pull(); addEventListener("hashchange",openLink);
+go("home"); openLink(); askBackup(); if(GUEST&&!location.hash) pull(); addEventListener("hashchange",openLink);
 if("serviceWorker" in navigator&&location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
