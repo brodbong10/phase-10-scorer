@@ -182,7 +182,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(U.view==="game"); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=53;   // the same number as in sw.js
+const VER=54;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -466,50 +466,57 @@ function awards(g,st){
     say(i,l,V); used.add(out.at(-1).t); });
   const o=ranks(st).order; return out.sort((a,b)=>o.indexOf(a.i)-o.indexOf(b.i));
 }
-// The picture to share: the whole result page as one tall photo (drawn as SVG, saved as PNG)
+// The picture to share: the whole result page as one wide photo, in columns (drawn as SVG, saved as PNG)
 // The logo is painted on top of the share picture. Opened straight from a file, browsers block that, so it is left out there.
 const LOGO=new Image(); LOGO.src="logo.webp";
 async function makePoster(){
   const g=G(),id=g.id,st=replay(g),r=ranks(st),w=winners(g),n=g.players.length,R=g.rounds.length,fun=roasts(g),rv=reveal(g),rm=roundMs(g),L=20,W=540,E=W-L,GOLD="#ffc62e"; poster=null;
-  let lh=0; if(location.protocol.startsWith("http")) try{ await LOGO.decode(); lh=190; }catch(e){}
-  let y=0,o=""; const PH=g.players.map(p=>S.players.find(q=>q.id===p.id)?.photo),FS=[],DIM="#a9b3c9",LINE="#2b3550";
+  let lh=0; if(location.protocol.startsWith("http")) try{ await LOGO.decode(); lh=1; }catch(e){}
+  // Every part is drawn by itself in a 540 wide column; cut() closes a part, and at the end the parts are spread over the columns
+  let y=0,o=""; const B=[],cut=head=>{ B.push({o,h:y,head}); o=""; y=0; }, PH=g.players.map(p=>S.players.find(q=>q.id===p.id)?.photo),FS=[],DIM="#a9b3c9",LINE="#2b3550";
   const T=(x,yy,t,size,{b=400,f="#ffffff",a="start",ls=0}={})=>o+=`<text x="${x}" y="${yy}" font-size="${size}" font-weight="${b}" fill="${f}" text-anchor="${a}" letter-spacing="${ls}">${esc(t)}</text>`;
   const rule=yy=>o+=`<rect x="${L}" y="${yy}" width="${E-L}" height="1" fill="${LINE}"/>`, H2=t=>{y+=52;T(L,y,t,21,{b:800,ls:-.5});y+=12;};
   const title=names(w.map(i=>g.players[i].name))+(w.length>1?" tie!":" wins!");
-  T(L,40,"Phase 10 Scorer",15,{b:700}); T(E,40,day(g.start,{day:"numeric",month:"long",year:"numeric"}),15,{f:DIM,a:"end"});
-  T(L,110,title,Math.min(58,880/title.length),{b:800,ls:-2,f:GOLD}); y=150;
   // Podium, same as the result page: 2nd · 1st · 3rd
-  { const sl=podSlots(g,st),wd=s=>s.pl?150:180,tw=sl.reduce((a,s)=>a+wd(s),0)+(sl.length-1)*10,base=y+214+(PH.some(Boolean)?108:0); let x=L+(E-L-tw)/2;
-    sl.forEach(s=>{ const p=g.players[s.i],h=PODH[s.pl],w0=wd(s),cx=x+w0/2,top=base-h,cut=t=>t.length>14?t.slice(0,13)+"…":t;
+  { const sl=podSlots(g,st),wd=s=>s.pl?150:180,tw=sl.reduce((a,s)=>a+wd(s),0)+(sl.length-1)*10,base=y+194+(PH.some(Boolean)?108:0); let x=L+(E-L-tw)/2;
+    sl.forEach(s=>{ const p=g.players[s.i],h=PODH[s.pl],w0=wd(s),cx=x+w0/2,top=base-h,fit14=t=>t.length>14?t.slice(0,13)+"…":t;
       if(PH.some(Boolean)){ const q=s.pl?33:44,cy=top-54-q; o+=`<circle cx="${cx}" cy="${cy}" r="${q}" fill="#0d1220" stroke="${s.pl?COL[p.pl]:GOLD}" stroke-width="3"/>`; if(PH[s.i]) FS.push([PH[s.i],cx,cy,q-1.5]); else T(cx,cy+q*.36,[...p.name][0].toUpperCase(),q,{b:800,f:DIM,a:"middle"}); }
-      T(cx,top-30,cut(p.name),s.pl?16:18,{b:800,a:"middle"}); T(cx,top-11,`${st.tot[s.i]} points`,13.5,{f:DIM,a:"middle"});
+      T(cx,top-30,fit14(p.name),s.pl?16:18,{b:800,a:"middle"}); T(cx,top-11,`${st.tot[s.i]} points`,13.5,{f:DIM,a:"middle"});
       o+=`<path d="M${x} ${base}V${top+10}q0-10 10-10h${w0-20}q10 0 10 10V${base}z" fill="${COL[p.pl]}"${s.pl?"":` stroke="${GOLD}" stroke-width="3"`}/>`;
       T(cx,top+(s.pl?52:62),s.rank,s.pl?40:54,{b:850,f:"#0c0e10",a:"middle"}); if(!s.pl) T(cx,base-14,`${st.ph[s.i]} of 10 phases`,13,{b:650,f:"#0c0e10",a:"middle"});
-      x+=w0+10; }); o+=`<rect x="${L}" y="${base}" width="${E-L}" height="2" fill="${LINE}"/>`; y=base+52; }
-  [...(g.nt?[]:[[hms(elapsed(g)),"total time"]]),[R,R===1?"round":"rounds"],[st.tot[w[0]],"winning score"]].forEach((f,i)=>{T(L+i*170,y,f[0],26,{b:800,ls:-.5});T(L+i*170,y+21,f[1],14,{f:DIM});}); y+=21;
+      x+=w0+10; }); o+=`<rect x="${L}" y="${base}" width="${E-L}" height="2" fill="${LINE}"/>`; y=base+12; cut(); }
+  [...(g.nt?[]:[[hms(elapsed(g)),"total time"]]),[R,R===1?"round":"rounds"],[st.tot[w[0]],"winning score"]].forEach((f,i)=>{T(L+i*170,80,f[0],32,{b:800,ls:-.5});T(L+i*170,103,f[1],15,{f:DIM});});
   const ok=rm.map((t,k)=>[t,k+1]).filter(x=>x[0]!=null).sort((a,b)=>a[0]-b[0]);
-  if(ok.length>1){ y+=32; T(L,y,`Fastest: round ${ok[0][1]} (${hms(ok[0][0])}). Longest: round ${ok.at(-1)[1]} (${hms(ok.at(-1)[0])}).`,14,{f:DIM}); }
+  if(ok.length>1) T(L,138,`Fastest: round ${ok[0][1]} (${hms(ok[0][0])}). Longest: round ${ok.at(-1)[1]} (${hms(ok.at(-1)[0])}).`,14,{f:DIM});
+  const facts=o; o=""; y=0;
   H2("Standings");
   r.order.forEach(i=>{const p=g.players[i]; T(L,y+28,r.rank[i],17,{b:800,f:DIM}); T(L+34,y+28,p.name,19,{b:750}); T(E,y+28,st.tot[i],19,{b:750,a:"end"});
     T(L+34,y+50,fun[i].t,14.500,{b:700}); T(L+34,y+70,fun[i].c,14,{f:DIM}); T(L+34,y+90,`${st.ph[i]} of 10 phases`+(p.join?`, joined round ${p.join.k+1} at ${clockAt(p.join.t)} on Phase ${p.join.ph}${p.join.pts?` with ${p.join.pts} points`:""}`:""),13.500,{f:DIM});
     const v=rv[i],dn=v?(v.was||v.c?40:22):0; if(v){ T(L+34,y+112,v.s+(v.mv?` ${v.mv>0?"▲":"▼"}${Math.abs(v.mv)}`:""),13.5,{b:700,f:v.mv>0?"#2fd08c":v.mv<0?"#ff6b5e":"#ffffff"}); T(E,y+112,`${v.l}: ${v.t}`,13.5,{b:700,f:GOLD,a:"end"}); if(v.c) T(L+34,y+130,classMove(v),13,{b:700,f:v.c>0?"#2fd08c":"#ff6b5e"}); if(v.was) T(E,y+130,`Old title: ${v.was}`,13,{f:DIM,a:"end"}); }
-    for(let k=0;k<10;k++) o+=`<rect x="${L+34+k*46.900}" y="${y+101+dn}" width="43" height="4" rx="2" fill="${k<st.ph[i]?COL[p.pl]:"#1b2338"}"/>`; y+=118+dn; rule(y); });
+    for(let k=0;k<10;k++) o+=`<rect x="${L+34+k*46.900}" y="${y+101+dn}" width="43" height="4" rx="2" fill="${k<st.ph[i]?COL[p.pl]:"#1b2338"}"/>`; y+=118+dn; rule(y); cut(B.length===1); });
   const aw=awards(g,st);
-  if(aw.length){ H2("Game awards"); aw.forEach(x=>{ o+=`<rect x="${L}" y="${y+12}" width="4" height="44" rx="2" fill="${COL[g.players[x.i].pl]}"/>`; T(L+16,y+28,`${x.t}: ${g.players[x.i].name}`,16,{b:750}); T(L+16,y+50,x.c,14,{f:DIM}); y+=60; }); }
+  if(aw.length){ H2("Game awards"); aw.forEach(x=>{ o+=`<rect x="${L}" y="${y+12}" width="4" height="44" rx="2" fill="${COL[g.players[x.i].pl]}"/>`; T(L+16,y+28,`${x.t}: ${g.players[x.i].name}`,16,{b:750}); T(L+16,y+50,x.c,14,{f:DIM}); y+=60; }); cut(true); }
   if(R){
     H2("Score by round"); T(L,y+12,"Lower is better",14,{f:DIM}); y+=22;
     const c=chart(g,R); o+=c.slice(0,c.indexOf("</svg>")+6).replace('width="100%"',`x="${L}" y="${y}" width="500" height="348"`); y+=356;
-    r.order.forEach((i,k)=>{const x=L+(k%2)*260,yy=y+16+Math.floor(k/2)*26; o+=`<rect x="${x}" y="${yy-7}" width="16" height="4" rx="2" fill="${COL[g.players[i].pl]}"/>`; T(x+25,yy,g.players[i].name,14); T(x+236,yy,st.tot[i],14,{b:700,a:"end"});}); y+=Math.ceil(n/2)*26;
+    r.order.forEach((i,k)=>{const x=L+(k%2)*260,yy=y+16+Math.floor(k/2)*26; o+=`<rect x="${x}" y="${yy-7}" width="16" height="4" rx="2" fill="${COL[g.players[i].pl]}"/>`; T(x+25,yy,g.players[i].name,14); T(x+236,yy,st.tot[i],14,{b:700,a:"end"});}); y+=Math.ceil(n/2)*26; cut(true);
     H2("Scorecard"); const cw=(E-L-52)/(n+1),X=i=>L+52+(i+1)*cw,fs=n>6?11:n>4?12.500:14, fit=t=>{const m=Math.max(3,Math.floor((cw-5)/(fs*.62)));return t.length>m?t.slice(0,m-1)+"…":t;};
     const line=(a,opt)=>{ a.forEach((t,i)=>T(i?X(i-1):L,y+22,t,fs,{...opt,...(i?{a:"end"}:{}),...(i===0||i===n+1?{f:DIM}:{})})); y+=33; rule(y); };
     line(["Round",...g.players.map(p=>fit(p.name)),"Time"],{b:700});
     g.rounds.forEach((q,k)=>line([k+1,...q.map((e,i)=>e?e.pts+(st.hist[k+1].ph[i]>st.hist[k].ph[i]?" ✓":""):"–"),rm[k]==null?"–":hms(rm[k])],{}));
-    line(["Total",...st.tot,g.nt?"–":hms(elapsed(g))],{b:800}); y+=24; T(L,y,"✓ means the phase was completed that round.",13,{f:DIM});
+    line(["Total",...st.tot,g.nt?"–":hms(elapsed(g))],{b:800}); y+=24; T(L,y,"✓ means the phase was completed that round.",13,{f:DIM}); cut(true);
   }
-  const H=Math.ceil(y+36+lh), s=`<svg xmlns="http://www.w3.org/2000/svg" width="${W*2}" height="${H*2}" viewBox="0 0 ${W} ${H}" font-family="-apple-system,system-ui,'Segoe UI',sans-serif"><rect width="${W}" height="${H}" fill="#000"/><g transform="translate(0 ${lh})">${o}</g></svg>`;
+  // Spread the parts over 3 to 6 columns, in order and as even as possible, and keep the shape closest to a normal wide photo
+  const TOP=196,PAD=20,up=b=>b.head?22:0,high=c=>c.reduce((a,b)=>a+b.h,0)-(c[0]?up(c[0]):0);
+  const spread=k=>{ let lo=0,hi=B.reduce((a,b)=>a+b.h,0),best; while(hi-lo>1){ const m=(lo+hi)/2,cs=[[]]; for(const b of B){ if(cs.at(-1).length&&high([...cs.at(-1),b])>m) cs.push([]); cs.at(-1).push(b); } if(cs.length<=k&&cs.every(c=>high(c)<=m)){ best=cs; hi=m; } else lo=m; } return best||[B]; };
+  const [cols,PW,H]=[3,4,5,6].map(k=>{ const c=spread(k); return [c,Math.max(3,c.length)*W+PAD*2,Math.ceil(TOP+Math.max(...c.map(high))+36)]; }).sort((a,b)=>Math.abs(Math.log(a[1]/a[2]/1.6))-Math.abs(Math.log(b[1]/b[2]/1.6)))[0];
+  // As sharp as an iPhone allows (a canvas may hold about 16 million dots), never above 3 times
+  const Q=Math.min(3,Math.sqrt(16e6/(PW*H))), hx=lh?PAD+L+256:PAD+L, body=cols.map((c,k)=>{ let yy=TOP-(c[0]?up(c[0]):0); return (k?`<rect x="${PAD+k*W}" y="${TOP}" width="1" height="${H-TOP-36}" fill="${LINE}"/>`:"")+c.map(b=>{ if(b===B[0]) FS.forEach(f=>{ f[1]+=PAD+k*W; f[2]+=yy; }); const r=`<g transform="translate(${PAD+k*W} ${yy})">${b.o}</g>`; yy+=b.h; return r; }).join(""); }).join("");
+  o=""; T(hx,96,title,Math.min(66,(PW-W-PAD-hx-20)/(title.length*.56)),{b:800,ls:-2,f:GOLD}); T(hx,132,`Phase 10 Scorer, ${day(g.start,{day:"numeric",month:"long",year:"numeric"})}`,17,{f:DIM});
+  const s=`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(PW*Q)}" height="${Math.round(H*Q)}" viewBox="0 0 ${PW} ${H}" font-family="-apple-system,system-ui,'Segoe UI',sans-serif"><rect width="${PW}" height="${H}" fill="#000"/>${o}<g transform="translate(${PW-PAD-W} 0)">${facts}</g>${body}</svg>`;
   // The photos go on the canvas themselves: Safari may skip pictures inside an SVG
   const pics=(await Promise.all(FS.map(async([u,...a])=>{ const i=new Image(); i.src=u; try{ await i.decode(); return [i,...a]; }catch(e){ return null; } }))).filter(Boolean);
-  const im=new Image(); im.onload=()=>{const c=document.createElement("canvas");c.width=W*2;c.height=H*2;const x=c.getContext("2d");x.drawImage(im,0,0,W*2,H*2);if(lh) x.drawImage(LOGO,W-274,16,548,360);pics.forEach(([i,cx,cy,q])=>{ x.save(); x.beginPath(); x.arc(cx*2,(cy+lh)*2,q*2,0,7); x.clip(); x.drawImage(i,(cx-q)*2,(cy+lh-q)*2,q*4,q*4); x.restore(); });c.toBlob(b=>{if(b&&U.gid===id) poster={id,b}},"image/png")}; im.onerror=()=>toast("The picture could not be made"); im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s);
+  const im=new Image(); im.onload=()=>{const c=document.createElement("canvas");c.width=Math.round(PW*Q);c.height=Math.round(H*Q);const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(im,0,0,c.width,c.height);if(lh) x.drawImage(LOGO,(PAD+L-6)*Q,10*Q,244*Q,160*Q);pics.forEach(([i,cx,cy,q])=>{ x.save(); x.beginPath(); x.arc(cx*Q,cy*Q,q*Q,0,7); x.clip(); x.drawImage(i,(cx-q)*Q,(cy-q)*Q,q*2*Q,q*2*Q); x.restore(); });c.toBlob(b=>{if(b&&U.gid===id) poster={id,b}},"image/png")}; im.onerror=()=>toast("The picture could not be made"); im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s);
 }
 async function giveFile(blob,name,title){
   const f=new File([blob],name,{type:blob.type});
