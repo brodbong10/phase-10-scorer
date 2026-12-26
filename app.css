@@ -105,3 +105,4 @@ h2.cl{margin:26px 0 0}.cl span{color:var(--dim);font-size:15px;font-weight:600;l
 .pn.look{user-select:auto;-webkit-user-select:auto}
 /* Friends app, Watch Live tab: a grey dot, red and glowing while a game is being played */
 nav button:has(.ld){white-space:nowrap;position:relative}.ld{position:absolute;left:50%;top:6px;margin-left:-3.5px;width:7px;height:7px;border-radius:50%;background:#6b7690}.ld.on{background:#ff3b3b;box-shadow:0 0 8px #ff3b3b;animation:ld 1.6s ease-in-out infinite}@keyframes ld{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.ld.on{animation:none}}
+.lt2{margin:0 0 16px;font-variant-numeric:tabular-nums}

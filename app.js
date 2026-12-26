@@ -187,7 +187,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=64;   // the same number as in sw.js
+const VER=65;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -196,7 +196,9 @@ async function fresh(asked){
   try{ const k="p10s-tried",t=JSON.parse(sessionStorage.getItem(k)||"[]"); if(!asked&&t[0]===v&&Date.now()-t[1]<6e4) return; sessionStorage.setItem(k,JSON.stringify([v,Date.now()])); }catch(e){ if(!asked) return; }
   location.reload();
 }
-setInterval(()=>{ const c=$("#clock"),g=G(); if(c&&g) c.textContent=clockText(g); },1000);
+setInterval(()=>{ const c=$("#clock"),g=G(); if(c&&g) c.textContent=clockText(g); document.querySelectorAll("[data-lt]").forEach(e=>{ const g=S.games.find(x=>x.id===e.dataset.lt); if(g) e.innerHTML=liveTime(g); }); },1000);
+// Watch Live: the time runs on the viewer's own phone from when the game began, so it isn't behind. Only a pause arrives with the next check
+const liveTime=g=>{ const t=elapsed(g),k=g.rounds.length,l=k?g.rt[k-1]:0; return `<span><b>${hms(t)}</b>${g.paused?"paused":"game time"}</span>${l==null||l>t?"":`<span><b>${hms(t-l)}</b>this round</span>`}`; };
 const clockText=g=>g.paused?hms(elapsed(g))+" paused":hms(elapsed(g));
 
 // ───────── Home, history, stats ─────────
@@ -619,7 +621,7 @@ addEventListener("online",()=>{ later(); if(GUEST) pull(); });
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){ if(ON&&ON.id) push(); } else { later(); if(GUEST) pull(); } });
 function onlineBox(){
   if(ON) return `<h2>Online</h2><p class="dim sm" id="onst" role="status" style="margin-bottom:12px">${onMsg||"Online"}</p><button class="btn pri" data-a="onlink">Send the link</button><button class="btn" data-a="livelink">Send the live link</button><p class="dim sm" style="margin:10px 0 14px">Always the same short link. It shows every game, names and photos, and changes by itself after each round. The live link opens straight on the game being played. Anyone who has a link can look.</p><button class="btn" data-a="onout">Log out on this device</button><button class="btn bad" data-a="onstop">Take everything offline</button>`;
-  return `<h2 style="margin-top:44px">Online</h2><p class="dim sm">One short link that never changes and always shows the newest scores. For the owner of this app only.</p>
+  return `<h2 style="margin-top:44px">Online</h2><p class="dim sm">One short link that never changes and always shows the newest scores.</p><p class="sm" style="margin-top:8px"><b>Only the creator of this app can log in here.</b> <span class="dim">You don't need it: games, players, history and backups all work without it, and are saved on your own phone.</span></p>
   <form id="onform" style="margin-top:12px"><input class="txt" id="onmail" type="email" autocomplete="username" autocapitalize="off" placeholder="Email" aria-label="Email"><input class="txt" id="onpass" style="margin-top:10px" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password"><p class="bad sm" id="onerr" role="alert" style="min-height:26px;padding-top:4px"></p><button class="btn" id="onbtn">Log in and go online</button></form>
   <p class="dim sm" style="margin-top:10px">This puts all your games, names and photos online. Anyone with the link can see them, so ask your friends first.</p>`; }
 document.addEventListener("submit",ev=>{ if(ev.target.id==="onform"){ ev.preventDefault(); goOnline(); } });
@@ -653,7 +655,7 @@ function watch(){
   const L=live(); if(L.length) U.wid=L[0].id; const g=!L.length&&S.games.find(x=>x.id===U.wid);   // the game that was being watched has just ended
   return `<div class="head"><button class="ib" data-a="tab" data-v="home" aria-label="Home">${BACK}</button><div>Live</div>${liveUrl()?`<button class="ib" data-a="livelink" aria-label="Share the live link">${SHARE}</button>`:`<span class="ib"></span>`}</div>
   ${pullMsg?`<p class="bad sm" role="status" style="text-align:center;margin:6px 0">${pullMsg}</p>`:""}
-  ${L.map(g=>`<h1>Round ${g.rounds.length+1}</h1><p class="dim sm" style="margin-bottom:14px">Being played now. The scores change here by themselves after each round.</p>${liveStrip(g,g.rounds.length)}${g.rounds.length?`<h2>Rounds so far</h2><p class="dim sm" style="margin-bottom:6px">Tap a round to see how it was scored.</p>${roundDetail(g,replay(g),roundMs(g))}`:""}`).join("")}
+  ${L.map(g=>`<h1>Round ${g.rounds.length+1}</h1><p class="dim sm" style="margin-bottom:14px">Being played now. The scores change here by themselves after each round.</p>${g.nt?"":`<div class="facts dim sm lt2" data-lt="${g.id}" role="timer" aria-live="off">${liveTime(g)}</div>`}${liveStrip(g,g.rounds.length)}${g.rounds.length?`<h2>Rounds so far</h2><p class="dim sm" style="margin-bottom:6px">Tap a round to see how it was scored.</p>${roundDetail(g,replay(g),roundMs(g))}`:""}`).join("")}
   ${L.length?"":g&&finished(g)?`<h1>${esc(names(winners(g).map(i=>g.players[i].name)))} ${winners(g).length>1?"tie!":"wins!"}</h1><p class="dim sm">The game is over.</p>${g.players.length>1?podium(g,replay(g)):""}<button class="btn pri" data-a="open" data-v="${g.id}">See the full result</button>`:pullMsg?"":`<h1>No game right now</h1><p class="dim">Keep this page open. A game shows here by itself after its first round.</p>`}${tabs()}`; }
 const playingNow=()=>live().map(g=>`<h2 style="margin-top:28px">Playing now, round ${g.rounds.length+1}</h2>${liveStrip(g,g.rounds.length)}`).join("")+(live().length?`<button class="btn pri" style="margin-top:14px" data-a="watch">Watch live</button>${liveUrl()?`<button class="btn" data-a="livelink">Share the live link</button>`:""}`:"");
 
