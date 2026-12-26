@@ -18,7 +18,7 @@ let S = {v:2,players:[],games:[]}, STORE_OK = true;
 try { const t = localStorage.getItem(KEY); if (t) S = clean(JSON.parse(t)); } catch (e) {
   STORE_OK = false; try { const t = localStorage.getItem(KEY); if (t) { localStorage.setItem(KEY+".damaged", t); STORE_OK = true; } } catch (_) {}
 }
-function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { STORE_OK = false; } }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { STORE_OK = false; } later(); }
 // Rebuild every record field by field, so a damaged or edited backup can't break the app
 function clean(d){
   if (!d || !Array.isArray(d.players) || !Array.isArray(d.games)) throw new Error("not a Phase 10 Scorer backup");
@@ -168,7 +168,7 @@ const stairs=(n,c)=>`<div class="stairs" ${c==null?"":`style="--c:${COL[c]}"`} a
 // Friends app: looking only. Every button that isn't on this list is taken off the page, and tapping can't run anything else either
 const LOOK=new Set("tab open close yes sf pbo share pshare psg psp psend update".split(" ")), may=a=>!GUEST||LOOK.has(a);
 function lookOnly(el){ if(GUEST) el.querySelectorAll("[data-a]").forEach(b=>{ if(may(b.dataset.a)) return; if(b.closest(".head")){ b.removeAttribute("data-a"); b.removeAttribute("data-v"); b.style.visibility="hidden"; } else b.remove(); }); }
-function render(top){ $("#app").innerHTML={home,history:historyTab,stats,players,share:shareTab,setup,game,result}[U.view](); lookOnly($("#app")); drawSheet(false); if(top) scrollTo(0,0); wake(U.view==="game"); }
+function render(top){ $("#app").innerHTML={home,history:historyTab,stats,players,share:shareTab,setup,game,result}[U.view](); lookOnly($("#app")); drawSheet(false); later(); if(top) scrollTo(0,0); wake(U.view==="game"); }
 function go(view,extra={}){ Object.assign(U,{view,sheet:null,edit:null,scrub:null,bin:null},extra); render(true); if(view==="result") makePoster(); if(view==="home") fresh(); }
 function openSheet(t,x={}){ $("#toast").hidden=true; U.sheet={t,...x}; drawSheet(true);
   // Adding a name: the box is ready to type in at once (user's wish, also when saved names are shown above it)
@@ -186,7 +186,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(U.view==="game"); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=61;   // the same number as in sw.js
+const VER=62;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -204,8 +204,8 @@ const byDate=a=>a.sort((x,y)=>y.start-x.start), done=()=>byDate(S.games.filter(f
 const day=(t,o={day:"numeric",month:"short"})=>new Date(t).toLocaleDateString("en-GB",o), clockAt=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 function home(){
   if(GUEST){ const any=S.games.length||S.players.length,t=+localStorage.getItem(KEY+".made"); return `<div class="home"><img class="logo" src="logo.webp" width="960" height="630" alt=""><h1>Phase <span>10</span> Scorer</h1></div>
-    <p class="dim" style="text-align:center;margin:-10px 0 18px">${any?`View only${t?`. Scores of ${longDay(t)}, ${clockAt(t)}`:""}`:LINKBAD?"This link isn't complete, so the scores can't be shown. Ask for a new one.":"View only. Tap the link you were sent to see the scores."}</p>${any&&LINKBAD?`<p class="bad sm" style="text-align:center;margin:-10px 0 18px">The last link you tapped isn't complete. These are the scores from before.</p>`:""}
-    ${topThree()}${tabs()}`; }
+    <p class="dim" style="text-align:center;margin:-10px 0 18px">${any?`View only${t?`. Scores of ${longDay(t)}, ${clockAt(t)}`:""}`:LINKBAD?"This link isn't complete, so the scores can't be shown. Ask for a new one.":pullMsg||"View only. Tap the link you were sent to see the scores."}</p>${any&&pullMsg?`<p class="bad sm" style="text-align:center;margin:-10px 0 18px">${pullMsg}</p>`:""}${any&&LINKBAD?`<p class="bad sm" style="text-align:center;margin:-10px 0 18px">The last link you tapped isn't complete. These are the scores from before.</p>`:""}
+    ${playingNow()}${topThree()}${tabs()}`; }
   const last=done().find(g=>!g.hidden);   // a deleted game leaves home, but stays in history and stats
   return `<div class="home"><div class="row" style="justify-content:flex-end;height:0"><button class="ib" style="margin-top:44px;position:relative;z-index:1" data-a="sheet" data-v="menu" aria-label="Settings and backup">${MORE}</button></div><img class="logo" src="logo.webp" width="960" height="630" alt=""><h1>Phase <span>10</span> Scorer</h1></div>
   ${STORE_OK?"":`<p class="bad" style="margin-bottom:14px">This browser is blocking saved data, so games will be lost when you close it.</p>`}
@@ -547,15 +547,15 @@ const inGames=()=>new Set(S.games.filter(g=>U.sh.g.has(g.id)).flatMap(g=>g.playe
 function shareTab(){
   const a=done(),u=U.sh??={g:new Set(a.map(g=>g.id)),p:new Set(S.players.map(p=>p.id)),pic:true},must=inGames(),L=[...S.players].sort(az),n=L.filter(p=>must.has(p.id)||u.p.has(p.id)),pics=n.filter(p=>p.photo).length;
   const chip=(k,t,on)=>`<button data-a="shg" data-v="${k}" aria-pressed="${on}">${t}</button>`,all=u.g.size===a.length;
-  if(!L.length&&!a.length) return `<h1>Share</h1><p class="dim">Nothing to share yet. Add players or finish a game first.</p>${tabs()}`;
-  return `<h1>Share</h1><p class="dim sm">Your friends tap the link and see the names, titles, win rates and every round. They can only look.</p>
+  if(!L.length&&!a.length) return `<h1>Share</h1><p class="dim">Nothing to share yet. Add players or finish a game first.</p>${onlineBox()}${tabs()}`;
+  return `<h1>Share</h1><p class="dim sm">Your friends tap the link and see the names, titles, win rates and every round. They can only look.</p>${ON?onlineBox()+`<h2 style="margin-top:44px">Or send only some games</h2><p class="dim sm">A long link with only what you pick here. It keeps showing these scores, also after new games.</p>`:""}
   ${a.length?`<h2>Games <span class="dim sm">${u.g.size} of ${a.length}</span></h2><div class="chips">${chip("all","All games",all)}${a.length>1?chip("last","Last game",!all&&u.g.size===1&&u.g.has(a[0].id)):""}${chip("none","No games",!u.g.size)}</div>
   <div class="rows" style="margin-top:6px">${a.map(g=>`<button data-a="shgame" data-v="${g.id}" aria-pressed="${u.g.has(g.id)}"><span class="grow"><b class="cut">${esc(names(winners(g).map(i=>g.players[i].name)))} won, ${day(g.start,{weekday:"short",day:"numeric",month:"short"})}</b><span class="dim sm cut">${plural(g.rounds.length,"round")}, ${esc(g.players.map(p=>p.name).join(", "))}</span></span>${tick(u.g.has(g.id))}</button>`).join("")}</div>
   <p class="dim sm" style="margin-top:10px">Titles, ranks and win rates come from the games. Send all games to show the same numbers as yours.</p>`:""}
   ${L.length?`<h2>Players <span class="dim sm">${n.length} of ${L.length}</span></h2>${must.size?`<p class="dim sm" style="margin-bottom:10px">Everyone in a chosen game comes along.</p>`:""}<div class="chips">${L.map(p=>`<button data-a="shp" data-v="${p.id}" aria-pressed="${must.has(p.id)||u.p.has(p.id)}">${esc(p.name)}</button>`).join("")}</div>`:""}
   ${pics?`<h2>Photos</h2><div class="chips"><button data-a="shpic" data-v="1" aria-pressed="${u.pic}">With photos</button><button data-a="shpic" data-v="" aria-pressed="${!u.pic}">Without photos</button></div><p class="dim sm" style="margin-top:10px">Photos travel small, and make the link longer.</p>`:""}
-  <button class="btn pri" style="margin-top:26px" data-a="shlink" ${n.length||u.g.size?"":"disabled"}>${n.length||u.g.size?`Send the link: ${[u.g.size?plural(u.g.size,"game"):"",n.length?plural(n.length,"player"):""].filter(Boolean).join(", ")}`:"Choose something to share"}</button>
-  ${tabs()}`;
+  <button class="btn ${ON?"":"pri"}" style="margin-top:26px" data-a="shlink" ${n.length||u.g.size?"":"disabled"}>${n.length||u.g.size?`Send the link: ${[u.g.size?plural(u.g.size,"game"):"",n.length?plural(n.length,"player"):""].filter(Boolean).join(", ")}`:"Choose something to share"}</button>
+  ${ON?"":onlineBox()}${tabs()}`;
 }
 function shareData(){ const u=U.sh,must=inGames(); return {share:1,made:Date.now(),v:2,players:S.players.filter(p=>must.has(p.id)||u.p.has(p.id)).map(({photo,...p})=>u.pic&&photo?{...p,photo}:p),
   games:done().filter(g=>u.g.has(g.id)).map(({lock,hidden,...g})=>({...g,draft:newLine(g)}))}; }
@@ -575,9 +575,10 @@ async function unpackShare(t){
   return {share:1,made:m,players:p.map((x,i)=>[...x.slice(0,4),f[i],x[4]]).filter(x=>!x[5]).map(([id,name,pl,t,ph])=>({id,name,pl,t,...(ph?{photo:JPG+ph}:{})})),games:g.map(([id,start,end,off,f,first,ps,R,rt,ov,ph])=>({id,start,endAt:end<0?null:start+end*1000,off:ms(off),ended:!!(f&1),nt:!!(f&2),track:!!(f&4),mode:f&8?"shared":"classic",first,ov,phases:ph||[],
     players:ps.map(([i,pl,k,t,jp,pts])=>({id:p[i][0],name:p[i][1],pl,...(k==null?{}:{join:{k,t:start+t*1000,ph:jp,pts}})})),rounds:R.map(r=>r.map(e=>e<0?null:{pts:e>>3,done:!!(e&4),aw:e&3})),rt:rt.map(ms)}))};
 }
-async function openLink(){ const t=location.hash.match(/^#s=([01][\w-]+)/); if(!GUEST||!t) return;
+async function openLink(){ const b=GUEST&&location.hash.match(/^#b=([0-9a-f]{32})$/); if(b){ localStorage.setItem(BOARD,b[1]); return pull(true); }
+  const t=location.hash.match(/^#s=([01][\w-]+)/); if(!GUEST||!t) return;
   let raw,d; try{ raw=await unpackShare(t[1]); d=clean(raw); }catch(e){ LINKBAD=true; render(); return; }
-  showShared(d,raw); try{ history.replaceState(null,"",location.pathname); }catch(e){} }   // the address is only cleaned once everything is in
+  localStorage.removeItem(BOARD); showShared(d,raw); try{ history.replaceState(null,"",location.pathname); }catch(e){} }   // the address is only cleaned once everything is in
 let LINKBAD=false;
 // Friends app: what is opened takes the place of what was there. Photos that came before stay when the new one has none
 function showShared(d,raw){
@@ -587,6 +588,63 @@ function showShared(d,raw){
     S=d; U.sf=undefined; go("home",{gid:null}); toast(`Showing ${names([nG?plural(nG,"game"):"",nP?plural(nP,"player"):""].filter(Boolean))||"an empty file"}`); };
   made&&made<was?ask({title:"These scores are older",text:`They were sent on ${longDay(made)} at ${clockAt(made)}. The one you see now is newer.`,yes:"Show the older one",fn:put}):put();
 }
+
+// ───────── Online: the owner's scores in a small database (Supabase), read by friends through one short link that never changes ─────────
+// The key below is made to be public. It can only log in, and read a board when you know its 32 letter code; the rules live in the database itself.
+// The owner's phone stays the real one: everything is saved there first, and a copy goes online a moment later. ON = {id,at,rt,exp,dev} when logged in
+const CLOUD="https://xjcwvheyjzlfdtuvdlct.supabase.co", PUB="sb_publishable_mzvFO2NrmDef2w-Mk_qVCA_1i2sYJFa", BOARD=KEY+".board", ONKEY=KEY+".online";
+let ON=null, sent="", onT=null, busy=false, onMsg="", pullMsg="", seen="";
+if(!GUEST) try{ ON=JSON.parse(localStorage.getItem(ONKEY)); }catch(e){}
+const keepOn=()=>{ try{ ON?localStorage.setItem(ONKEY,JSON.stringify(ON)):localStorage.removeItem(ONKEY); }catch(e){} };
+async function cloud(path,{method="GET",body,at,prefer}={}){
+  const x=new AbortController(),t=setTimeout(()=>x.abort(),20000);
+  try{ const q=await fetch(CLOUD+path,{method,signal:x.signal,cache:"no-store",headers:{apikey:PUB,...(at?{Authorization:"Bearer "+at}:{}),...(body?{"Content-Type":"application/json"}:{}),...(prefer?{Prefer:prefer}:{})},body:body&&JSON.stringify(body)});
+    const j=await q.json().catch(()=>null); if(!q.ok) throw Object.assign(new Error(j?.msg||j?.message||j?.error_description||"error"),{status:q.status}); return j; }finally{ clearTimeout(t); } }
+const logged=j=>({at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000});
+async function token(){ if(ON.exp-Date.now()<9e4){ const me=ON; try{ const j=await cloud("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:{refresh_token:me.rt}}); if(ON!==me) throw new Error("off"); Object.assign(ON,logged(j)); keepOn(); }catch(e){ if(e.status>=400&&e.status<500&&e.status!==429) e.out=true; throw e; } } return ON.at; }
+// What friends get: every finished game, a game being played today (without the scores still being typed), names and photos
+function boardData(){ return {players:S.players,games:S.games.filter(g=>finished(g)||(g.rounds.length&&g.start>Date.now()-432e5)).map(({lock,hidden,...g})=>({...g,draft:newLine(g)}))}; }
+const REST="/rest/v1/boards";
+function later(){ if(!ON||!ON.id) return; clearTimeout(onT); onT=setTimeout(push,1500); }
+function onSay(t){ onMsg=t; const e=$("#onst"); if(e) e.textContent=t; }
+async function push(){
+  if(!ON||!ON.id) return; if(busy) return later(); const me=ON,d=boardData(),now=JSON.stringify(d); if(now===sent) return; busy=true; onSay("Sending…");
+  try{ const got=await cloud(`${REST}?id=eq.${me.id}&data->>dev=eq.${me.dev}&select=id`,{method:"PATCH",at:await token(),prefer:"return=representation",body:{data:{...d,dev:me.dev},updated_at:new Date().toISOString()}});
+    if(ON!==me) return; if(!got.length){ ON=null; keepOn(); sent=""; onMsg=""; if(U.view==="share") render(); return toast("Online is off here: another device sends the scores now, or sharing was stopped"); }
+    sent=now; onSay(`Online and up to date, ${clockAt(Date.now())}`); if(JSON.stringify(boardData())!==now) later();
+  }catch(e){ if(ON!==me) return; if(e.out){ ON=null; keepOn(); onMsg=""; if(U.view==="share") render(); toast("Log in again in Share to keep the scores online"); } else { onSay("Not sent yet. It tries again by itself"); clearTimeout(onT); onT=setTimeout(push,60000); } }
+  finally{ busy=false; } }
+addEventListener("online",()=>{ later(); if(GUEST) pull(); });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden){ if(ON&&ON.id) push(); } else { later(); if(GUEST) pull(); } });
+function onlineBox(){
+  if(ON) return `<h2>Online</h2><p class="dim sm" id="onst" role="status" style="margin-bottom:12px">${onMsg||"Online"}</p><button class="btn pri" data-a="onlink">Send the link</button><p class="dim sm" style="margin:10px 0 14px">Always the same short link. It shows every game, names and photos, and changes by itself after each round. Anyone who has it can look.</p><button class="btn" data-a="onout">Log out on this device</button><button class="btn bad" data-a="onstop">Take everything offline</button>`;
+  return `<h2 style="margin-top:44px">Online</h2><p class="dim sm">One short link that never changes and always shows the newest scores. For the owner of this app only.</p>
+  <form id="onform" style="margin-top:12px"><input class="txt" id="onmail" type="email" autocomplete="username" autocapitalize="off" placeholder="Email" aria-label="Email"><input class="txt" id="onpass" style="margin-top:10px" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password"><p class="bad sm" id="onerr" role="alert" style="min-height:26px;padding-top:4px"></p><button class="btn" id="onbtn">Log in and go online</button></form>
+  <p class="dim sm" style="margin-top:10px">This puts all your games, names and photos online. Anyone with the link can see them, so ask your friends first.</p>`; }
+document.addEventListener("submit",ev=>{ if(ev.target.id==="onform"){ ev.preventDefault(); goOnline(); } });
+async function goOnline(){
+  const m=$("#onmail").value.trim(),w=$("#onpass").value,err=t=>{ const e=$("#onerr"); if(e) e.textContent=t; const b=$("#onbtn"); if(b){ b.disabled=false; b.textContent="Log in and go online"; } }; if(!m||!w) return err("Enter your email and password");
+  $("#onbtn").disabled=true; $("#onbtn").textContent="Logging in…"; $("#onerr").textContent="";
+  try{ const s=logged(await cloud("/auth/v1/token?grant_type=password",{method:"POST",body:{email:m,password:w}})),dev=localStorage.getItem(KEY+".dev")||uid(); localStorage.setItem(KEY+".dev",dev);
+    const [old]=await cloud(`${REST}?select=id,updated_at,dev:data->>dev`,{at:s.at});
+    const start=async()=>{ const body={data:{...boardData(),dev},updated_at:new Date().toISOString()},[b]=await cloud(REST+(old?`?id=eq.${old.id}&select=id`:"?select=id"),{method:old?"PATCH":"POST",at:s.at,prefer:"return=representation",body}); if(!b) throw new Error("gone");
+      ON={...s,id:b.id,dev}; sent=""; onMsg=`Online and up to date, ${clockAt(Date.now())}`; keepOn(); if(U.view==="share") render(); toast("Online. Send the link to your friends"); };
+    if(old&&old.dev!==dev){ err(""); return ask({title:"Send from this device now?",text:`Scores are already online, sent by another device on ${longDay(old.updated_at)}. They are replaced by the ${plural(done().length,"game")} and ${plural(S.players.length,"player")} on this device. The link stays the same.`,yes:"Replace them",bad:true,fn:()=>start().catch(()=>toast("That didn't work. Try again"))}); }
+    await start();
+  }catch(e){ err(e.status===400?"The email or password isn't right":e.status===429?"Too many tries. Wait a minute":"Can't reach the online storage. Are you online?"); } }
+// Friends app: get the newest scores. What came last stays on the phone, so it also opens without internet
+let pulling=false;
+async function pull(first){
+  const id=localStorage.getItem(BOARD); if(!GUEST||!id||pulling) return; pulling=true; if(first&&!S.games.length&&!S.players.length){ pullMsg="Getting the scores…"; render(); }
+  try{ const j=await cloud("/rest/v1/rpc/get_board",{method:"POST",body:{code:id}}); if(localStorage.getItem(BOARD)!==id) return;
+    if(!j){ [KEY,KEY+".made",BOARD].forEach(k=>localStorage.removeItem(k)); S={v:2,players:[],games:[]}; seen=""; U.sf=undefined; U.sheet=null; pullMsg="These scores aren't shared anymore."; return go("home",{gid:null}); }
+    const was=pullMsg; pullMsg=""; LINKBAD=false; if(j.updated_at===seen){ if(was&&U.view==="home") render(); return; }
+    const d=clean(j.data); seen=j.updated_at; S=d; U.sf=undefined; try{ localStorage.setItem(KEY,JSON.stringify(d)); localStorage.setItem(KEY+".made",Date.parse(j.updated_at)); }catch(e){}
+    if(U.gid&&!d.games.some(g=>g.id===U.gid)) return go("home",{gid:null}); if(!U.sheet) render(); if(U.view==="result") makePoster();
+  }catch(e){ pullMsg=S.games.length||S.players.length?"No connection, so these may not be the newest scores.":"Can't get the scores. Check your internet and tap the link again."; if(U.view==="home"&&!U.sheet) render(); }
+  finally{ pulling=false; } }
+if(GUEST) setInterval(()=>{ if(!document.hidden&&live().length) pull(); },40000);
+const playingNow=()=>live().map(g=>`<h2 style="margin-top:28px">Playing now, round ${g.rounds.length+1}</h2>${liveStrip(g,g.rounds.length)}`).join("");
 
 // ───────── Players as a picture ─────────
 const KINDS=["pro","mid","noob","newbie"];
@@ -664,6 +722,12 @@ const A={
   shpic(v){ U.sh.pic=!!v; render(); },
   shgame(v){ const s=U.sh.g; s.delete(v)||s.add(v); render(); },
   shp(v){ if(inGames().has(v)) return toast(`${S.players.find(p=>p.id===v).name} played in a chosen game, so comes along`); const s=U.sh.p; s.delete(v)||s.add(v); render(); },
+  // Online
+  async onlink(){ if(!ON) return; const url=new URL("friends.html",location.href).href+"#b="+ON.id; push(); if(navigator.share){ try{ return await navigator.share({title:"Phase 10 scores",url}); }catch(e){ if(e.name==="AbortError") return; } }
+    try{ await navigator.clipboard.writeText(url); toast("Link copied. Paste it in a message"); }catch(e){ toast(url); } },
+  onout(){ ask({title:"Log out on this device?",text:"Your friends still see the scores that are online now, but new rounds aren't sent until you log in again.",yes:"Log out",fn(){ const me=ON; ON=null; sent=""; onMsg=""; keepOn(); render(); if(me) cloud("/auth/v1/logout?scope=local",{method:"POST",at:me.at}).catch(()=>{}); }}); },
+  onstop(){ ask({title:"Take everything offline?",text:"The names, photos and scores are deleted from the internet, and the link stops working. Everything stays on this device.",yes:"Take it offline",bad:true,async fn(){ const me=ON; if(!me) return;
+    try{ await cloud(`${REST}?id=eq.${me.id}`,{method:"DELETE",at:await token()}); ON=null; sent=""; onMsg=""; keepOn(); render(); toast("Everything is offline"); }catch(e){ toast("That didn't work, it is still online. Check your internet and try again"); } }}); },
   async shlink(){ let url; try{ url=new URL("friends.html",location.href).href+"#s="+await packShare(shareData()); }catch(e){ return toast("The link could not be made. Try fewer games"); }
     if(navigator.share){ try{ return await navigator.share({title:"Phase 10 scores",url}); }catch(e){ if(e.name==="AbortError") return; } }
     try{ await navigator.clipboard.writeText(url); toast("Link copied. Paste it in a message"); }catch(e){ toast("Couldn't share the link. Try again"); } },
@@ -857,5 +921,5 @@ document.addEventListener("keydown",ev=>{ if(ev.key==="Escape"&&U.sheet) closeSh
 function scrub(ev){ const c=ev.target.closest&&ev.target.closest("[data-chart]"); if(!c||(ev.type==="pointermove"&&ev.pointerType!=="mouse"&&!ev.pressure)) return;
   const b=c.getBoundingClientRect(),R=G().rounds.length,x=(ev.clientX-b.left)/b.width*330,k=Math.max(0,Math.min(R,Math.round((x-CX.l)/(CX.r-CX.l)*R))); if(k!==U.scrub){ U.scrub=k; $("#chart").innerHTML=chart(G()); } }
 document.addEventListener("pointerdown",scrub); document.addEventListener("pointermove",scrub);
-go("home"); openLink(); addEventListener("hashchange",openLink);
+go("home"); openLink(); if(GUEST&&!location.hash) pull(); addEventListener("hashchange",openLink);
 if("serviceWorker" in navigator&&location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
