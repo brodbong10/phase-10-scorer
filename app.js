@@ -168,7 +168,7 @@ const steps=(n,c)=>`<div class="steps" style="--c:${COL[c]}" aria-hidden="true">
 const stairs=(n,c)=>`<div class="stairs" ${c==null?"":`style="--c:${COL[c]}"`} aria-hidden="true">${Array.from({length:10},(_,k)=>`<i style="--k:${k+1}" class="${k<n?"on":""} ${c==null&&k===9?"hot":""}"></i>`).join("")}</div>`;
 
 // Friends app: looking only. Every button that isn't on this list is taken off the page, and tapping can't run anything else either
-const LOOK=new Set("tab open close yes sf pbo share pshare psg psp psend update watch livelink".split(" ")), may=a=>!GUEST||LOOK.has(a);
+const LOOK=new Set("tab open close yes sf pbo share pshare psg psp psend update watch livelink forget".split(" ")), may=a=>!GUEST||LOOK.has(a);
 function lookOnly(el){ if(GUEST) el.querySelectorAll("[data-a]").forEach(b=>{ if(may(b.dataset.a)) return; if(b.closest(".head")){ b.removeAttribute("data-a"); b.removeAttribute("data-v"); b.style.visibility="hidden"; } else b.remove(); }); }
 function render(top){ $("#app").innerHTML={home,history:historyTab,stats,players,share:shareTab,setup,game,result,watch}[U.view](); lookOnly($("#app")); drawSheet(false); later(); if(top) scrollTo(0,0); wake(awake()); }
 const awake=()=>U.view==="game"||U.view==="watch";   // the screen stays on during a game, also for who is watching
@@ -189,7 +189,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=69;   // the same number as in sw.js
+const VER=70;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -221,7 +221,7 @@ const day=(t,o={day:"numeric",month:"short"})=>new Date(t).toLocaleDateString("e
 function home(){
   if(GUEST){ const any=S.games.length||S.players.length,t=+localStorage.getItem(KEY+".made"); return `<div class="home"><img class="logo" src="logo.webp" width="960" height="630" alt=""><h1>Phase <span>10</span> Scorer</h1></div>
     <p class="dim" style="text-align:center;margin:-10px 0 18px">${any?`View only${t?`. Scores of ${longDay(t)}, ${clockAt(t)}`:""}`:LINKBAD?"This link isn't complete, so the scores can't be shown. Ask for a new one.":pullMsg||"View only. Tap the link you were sent to see the scores."}</p>${any&&pullMsg?`<p class="bad sm" style="text-align:center;margin:-10px 0 18px">${pullMsg}</p>`:""}${any&&LINKBAD?`<p class="bad sm" style="text-align:center;margin:-10px 0 18px">The last link you tapped isn't complete. These are the scores from before.</p>`:""}
-    ${playingNow()}${PLAY?live().length?"":done().map(g=>`<button class="btn pri" data-a="open" data-v="${g.id}">See the result</button>`).join(""):topThree()}${tabs()}`; }
+    ${playingNow()}${PLAY?live().length?"":done().map(g=>`<button class="btn pri" data-a="open" data-v="${g.id}">See the result</button>`).join(""):topThree()}${any?`<button class="btn ghost" style="margin-top:34px" data-a="forget">Remove from this phone</button>`:""}${tabs()}`; }
   const last=done().find(g=>!g.hidden);   // a deleted game leaves home, but stays in history and stats
   return `<div class="home"><div class="row" style="justify-content:flex-end;height:0"><button class="ib" style="margin-top:44px;position:relative;z-index:1" data-a="sheet" data-v="menu" aria-label="Settings and backup">${MORE}</button></div><img class="logo" src="logo.webp" width="960" height="630" alt=""><h1>Phase <span>10</span> Scorer</h1></div>
   ${STORE_OK?"":`<p class="bad" style="margin-bottom:14px">This browser is blocking saved data, so games will be lost when you close it.</p>`}
@@ -756,7 +756,7 @@ const SH={
   past(){ return shHead("Add games from text","Paste the text of one game, or of many. You see the details before anything is saved.")+`<textarea class="txt" id="pgame" rows="5" style="margin-top:12px;resize:none" aria-label="Text of the games" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert"></p>${navigator.clipboard?.readText?`<button class="btn pri" data-a="pastego">Paste and check</button><button class="btn" data-a="pastok">Check the text</button>`:`<button class="btn pri" data-a="pastok">Check the text</button>`}`; },
   astext(x){ return shHead("This game as text","Send it to a friend. In their app: History, then Add games from text. Names and ranking come along.")+`<textarea class="txt" id="gtext" rows="6" readonly style="margin:12px 0 16px;resize:none;font-size:16px" aria-label="Game text">${esc(gameText(S.games.find(g=>g.id===x.v)))}</textarea><button class="btn pri" data-a="copyt">Copy</button>${navigator.share?`<button class="btn" data-a="sendt">Share</button>`:""}`; },
   photo(x){ const p=S.players.find(q=>q.id===x.id); return shHead(esc(p.name))+`<img class="bigface" src="${p.photo}" alt="Photo of ${esc(p.name)}"><button class="btn pri" data-a="newphoto" data-v="${p.id}">Change the photo</button><button class="btn bad" data-a="nophoto" data-v="${p.id}">Remove the photo</button>`; },
-  menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">${ON?"This is the Creator app: games are kept on this device, and a copy is online.":"This is the Play app: games are kept only on this device."} A backup is a file you can store or move to another phone.</p><button class="btn" style="margin-top:16px" data-a="update">Check for updates<span class="dim sm" style="font-weight:500;margin-left:10px">You have version ${VER}</span></button>`; },
+  menu(){ return shHead("Settings")+rows(li("backup","","Save a backup")+li("restore","","Restore a backup"))+`<p class="dim sm" style="margin-top:14px">${ON?"This is the Creator app: games are kept on this device, and a copy is online.":"This is the Play app: games are kept only on this device."} A backup is a file you can store or move to another phone.</p><button class="btn" style="margin-top:16px" data-a="update">Check for updates<span class="dim sm" style="font-weight:500;margin-left:10px">You have version ${VER}</span></button>${!ON&&(S.games.length||S.players.length)?`<button class="btn bad" data-a="wipe">Delete all my data</button>`:""}`; },
   ask(x){ return `<h2 style="margin:10px 0 6px">${x.title}</h2><p class="dim" style="margin-bottom:18px">${x.text}</p>${x.alt?`<button class="btn pri" data-a="alt">${x.alt}</button>`:""}<button class="btn ${x.bad?"bad":"pri"}" data-a="yes">${x.yes}</button><button class="btn" data-a="close">${x.no||"Cancel"}</button>`; }
 };
 const ask=o=>openSheet("ask",o);
@@ -783,6 +783,15 @@ const A={
   // Online
   async onlink(){ if(!ON) return; const url=new URL("friends.html",location.href).href+"#b="+ON.id; push(); return sendUrl("Phase 10 scores",url); },
   watch(){ go("watch"); },
+  // Play app only: everything on this phone, and the live game online. Never when logged in (the creator)
+  wipe(){ if(GUEST||ON) return; const n=[S.games.length?plural(S.games.length,"game"):"",S.players.length?plural(S.players.length,"player"):""].filter(Boolean).join(" and ");
+    ask({title:"Delete all your data?",text:`Your ${n}, with all photos, are deleted from this phone, locked games too. A game you share live is taken offline. A backup is the only way to get them back.`,alt:"Save a backup first",altFn:()=>A.backup(),yes:"Delete everything",bad:true,fn(){
+      ask({title:"Are you really sure?",text:"This can't be undone.",yes:"Yes, delete everything",bad:true,async fn(){ if(ON) return; const v=LV; LV=null; clearTimeout(lvT); render();
+        if(v) try{ for(let i=0;lvBusy&&i<100;i++) await new Promise(f=>setTimeout(f,200)); await dropLive(v); }catch(e){ LV??=v; return toast("Nothing is deleted: your live game can't be taken offline now. Check your internet and try again"); }
+        lvSent=""; [KEY,LVKEY,MEKEY,BK,KEY+".dev"].forEach(k=>localStorage.removeItem(k)); S={v:2,players:[],games:[]}; U.sh=U.setup=null; U.sf=undefined; go("home",{gid:null}); toast("Everything is deleted"); }}); }}); },
+  // Watch app: only what this phone keeps. The scores themselves belong to who sent the link
+  forget(){ if(!GUEST) return; ask({title:"Remove from this phone?",text:"All scores the Watch app saved on this phone are removed. Nothing changes for the person who sent them, and their link brings them back.",yes:"Remove",bad:true,fn(){
+    ["phase10scorer.guest","phase10scorer.play"].forEach(k=>["",".made",".board",".lv"].forEach(x=>localStorage.removeItem(k+x))); history.replaceState(null,"","friends.html"); location.reload(); }}); },
   lvstop(){ ask({title:"Stop the live link?",text:"The game is deleted from the internet and the link stops working. Everything stays on this phone.",yes:"Stop it",bad:true,async fn(){ const v=LV; if(!v) return render(); LV=null; lvSent=""; localStorage.removeItem(MEKEY); render(); try{ await dropLive(v); keepLv(); toast("The live link is off"); }catch(e){ LV??=v; toast("That didn't work, it is still online. Check your internet and try again"); } }}); },
   livelink(v){ if(v) U.gid=v; const url=liveUrl(); if(U.sheet) closeSheet(); if(!url) return GUEST?undefined:startLive(); if(!GUEST) ON?push():pushLive(); return sendUrl("Watch our Phase 10 game live",url); },
   onout(){ ask({title:"Log out on this device?",text:"Your friends still see the scores that are online now, but new rounds aren't sent until you log in again.",yes:"Log out",fn(){ const me=ON; ON=null; sent=""; onMsg=""; keepOn(); render(); if(me) cloud("/auth/v1/logout?scope=local",{method:"POST",at:me.at}).catch(()=>{}); }}); },
