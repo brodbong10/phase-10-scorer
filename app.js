@@ -195,7 +195,7 @@ async function wake(on){ try{ if(on&&!wl&&navigator.wakeLock){ wl=await navigato
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ wake(awake()); fresh(); } });
 // A phone keeps the app sleeping instead of starting it again, so look for a newer version each time it is opened.
 // It is never swapped during a game, in New game or with a pop-up open: then it happens on the way back to the home page.
-const VER=76;   // the same number as in sw.js
+const VER=77;   // the same number as in sw.js
 async function fresh(asked){
   if(!location.protocol.startsWith("http")) return asked&&toast(`This is version ${VER}`);
   let v; try{ v=+(await (await fetch("sw.js",{cache:"no-store"})).text()).match(/p10s-v(\d+)/)[1]; }catch(e){ return asked&&toast("Can't check now. Are you online?"); }
@@ -325,10 +325,10 @@ const ago=t=>{ const d=daysAgo(t); return d<1?"today":d===1?"yesterday":d<31?d+"
 // Classes, from finished games only: Newbie (none yet), Noob (no wins or under 15%), Pro (3+ games and 40% or more), Intermediate (the rest)
 const CLASS={pro:["Pros","Pro","Wins 40% of games or more, 3 games at least"],mid:["Intermediate","Intermediate","Wins a game now and then"],noob:["Noobs","Noob","No game wins yet, or hardly any"],newbie:["Newbies","Newbie","No finished game yet"]}, LEVEL=["newbie","noob","mid","pro"];
 const cls=x=>!x.n?"newbie":!x.w||x.w/x.n<.15?"noob":x.n>=3&&x.w/x.n>=.4?"pro":"mid";
-// Funny titles. King or Queen is picked by the user, never guessed from a name; without a pick a Pro is a Ruler and a Noob a Boss. Intermediate is always a Boss
-const crown=(c,t)=>c==="mid"?"Boss":t==="k"?"King":t==="q"?"Queen":c==="pro"?"Ruler":"Boss";
-function fame(x,l){ const c=cls(x),K=crown(c,x.p.t),top=k=>x[k]>0&&l.every(y=>y===x||y[k]<x[k]),away=x.last&&!x.then?daysAgo(x.last):0,f=[],add=(...a)=>a.forEach(y=>f.push([K+" of "+y[0],y[1]]));
-  const all=XT[c].map(y=>[y[0][0]==="="?y[0].slice(1):K+" of "+y[0],y[1]]); if(!x.n) return {all,facts:f};
+// Funny titles, with words that fit everybody: a Pro is a Legend or Champion, Intermediate a Boss, a Noob a Master or Ruler. n picks which of the two, so the same title always gets the same word
+const RANKW={pro:["Legend","Champion"],mid:["Boss","Boss"],noob:["Master","Ruler"],newbie:["Boss","Boss"]}, crown=(c,n)=>RANKW[c][n%2];
+function fame(x,l){ const c=cls(x),top=k=>x[k]>0&&l.every(y=>y===x||y[k]<x[k]),away=x.last&&!x.then?daysAgo(x.last):0,f=[],add=(...a)=>a.forEach(y=>f.push([crown(c,y[0].length)+" of "+y[0],y[1]]));
+  const all=XT[c].map((y,k)=>[y[0][0]==="="?y[0].slice(1):crown(c,k)+" of "+y[0],y[1]]); if(!x.n) return {all,facts:f};
   // facts = titles that are only given when they really happened
   if(away>30) add(["Ghosting",`Vanished ${away} days ago. Read, no reply.`],["Excuses",`Not seen for ${away} days. Send snacks.`],["Maybe Next Week",`It has been ${away} days.`]);
   if(x.champ) add(["the Last Game","Won it. Won't stop mentioning it."],["Fresh Victory","Won the last game. We've all heard."]);
@@ -769,7 +769,7 @@ const SH={
     <div class="stick"><button class="btn pri" id="psend" data-a="psend" ${x.pic?"":"disabled"}>${!n?"Choose at least one":x.pic?shareName(n):"Making the picture…"}</button>${n?`<button class="btn" data-a="psapp">Send to the friends app instead</button>`:""}</div>`; },
   people(){ return shHead("Players","Tap a name to change it.")+rows(S.players.map(p=>li("editp",p.id,`<span class="cut">${esc(p.name)}</span>`)).join("")); },
   player(x){ const p=S.players.find(q=>q.id===x.id); x.name??=p?.name??""; if(p) x.ti??=p.t||"";
-    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<div class="who" style="margin-top:12px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="${NAMEMAX}" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(joinT(h))}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}<p class="lab" style="margin-top:0">King or Queen? For the funny titles</p><div class="chips" style="margin-bottom:20px">${Object.entries({k:"King",q:"Queen","":"Neither"}).map(([k,v])=>`<button data-a="crown" data-v="${k}" aria-pressed="${x.ti===k}">${v}</button>`).join("")}</div>`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
+    return shHead(p?"Edit player":U.view==="players"?"Add a name":"Add a player")+(p||U.view!=="setup"?"":`<div id="before">${before()}</div>`)+`<div class="who" style="margin-top:12px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="${NAMEMAX}" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div><p class="bad sm" style="min-height:26px;padding-top:4px" role="alert">${x.err||""}</p>${p?`${(h=>h&&h.first?`<p class="dim sm" style="margin-bottom:14px">Joined ${longDay(joinT(h))}. Last played ${ago(h.last)}.</p>`:"")(played().find(y=>y.p===p))}`:""}<button class="btn pri" data-a="savep">${p?"Save":U.view==="players"?"Add name":"Add player"}</button>${p?"":`<button class="btn" data-a="close">Done</button><p class="dim sm" id="padded" role="status" style="margin-top:14px;overflow-wrap:anywhere">${playing()}</p>`}${p?`<button class="btn bad" style="background:none" data-a="delp">Remove from the player list</button>`:""}`; },
   join(x){ const g=G(),st=replay(g),rest=saved(g.players.map(q=>q.id)),sh=g.mode==="shared"; x.name??=""; x.ph??=sh?g.rounds.length+1:1; x.pts??=0;
     if(g.players.length>=MAXP) return shHead("Add a player")+`<p class="dim">This game already has ${MAXP} players.</p>`;
     return shHead("Add a player",`Joins now, in round ${g.rounds.length+1}. The time is saved too.`)+`<div class="who" style="margin-top:14px"><button class="cam" id="sface" data-a="sheetphoto" aria-label="Photo for this name">${sheetFace(x)}</button><input class="txt" id="pname" maxlength="${NAMEMAX}" placeholder="Name" aria-label="Name" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></div>
@@ -906,7 +906,6 @@ const A={
   // The circle beside the name box (add, edit, join): the photo waits in the pop-up until the name is saved
   sheetphoto(){ const x=U.sheet; pickPhoto(d=>{ if(U.sheet!==x) return; x.photo=d; $("#sface").innerHTML=sheetFace(x); $("#pname").focus({preventScroll:true}); }); },
   nophoto(v){ const p=S.players.find(q=>q.id===v); ask({title:"Remove this photo?",text:`${esc(p.name)} stays in your list, only the photo goes.`,yes:"Remove the photo",bad:true,no:"Keep it",fn(){ delete p.photo; redraw(); toast("Photo removed"); }}); },
-  crown(v){ U.sheet.ti=v; drawSheet(); },
   // Put a saved player in this game
   addp(id,typed){ const u=U.setup,full=u.sel.length>=MAXP; if(!full){ u.sel.push(id); if(!u.show.includes(id)) u.show.push(id); u.first??=id; }
     save(); $("#app").innerHTML=setup(); $("#before").innerHTML=before(); nextName((full?`${esc(S.players.find(p=>p.id===id).name)} is saved, but this game already has ${MAXP} players.<br>`:"")+playing(),typed===true); },
